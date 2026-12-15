@@ -1,4 +1,4 @@
--- npgolf schema snapshot (structure only), as of migration 064. Regenerate with scripts/export-schema.sh.
+-- npgolf schema snapshot (structure only). Regenerate with scripts/export-schema.sh.
 
 /*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
 /*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
@@ -151,6 +151,22 @@ CREATE TABLE `hole_tee` (
   CONSTRAINT `fk_hole_tee_tee` FOREIGN KEY (`tee_id`) REFERENCES `course_tee` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `league_player_season_totals` AS SELECT 
+ 1 AS `league_id`,
+ 1 AS `season_id`,
+ 1 AS `season_year`,
+ 1 AS `player_id`,
+ 1 AS `fedex_points`,
+ 1 AS `tournaments_played`,
+ 1 AS `prize_quota`,
+ 1 AS `prize_skins`,
+ 1 AS `prize_ctp`,
+ 1 AS `prize_side_games`,
+ 1 AS `prize_playoffs`,
+ 1 AS `prize_money`*/;
+SET character_set_client = @saved_cs_client;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `league_player_stats` (
@@ -234,6 +250,9 @@ CREATE TABLE `league_seasons` (
   `champion_player_id` int unsigned DEFAULT NULL,
   `champion_tiebreak_player_id` int unsigned DEFAULT NULL,
   `losers_winner_player_id` int unsigned DEFAULT NULL,
+  `status` enum('open','closed') NOT NULL DEFAULT 'open',
+  `closed_at` datetime DEFAULT NULL,
+  `closed_by` int unsigned DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -242,9 +261,11 @@ CREATE TABLE `league_seasons` (
   KEY `fk_ls_champion` (`champion_player_id`),
   KEY `fk_ls_champion_tiebreak` (`champion_tiebreak_player_id`),
   KEY `fk_ls_losers_winner` (`losers_winner_player_id`),
+  KEY `fk_ls_closed_by` (`closed_by`),
   CONSTRAINT `fk_league_seasons_league` FOREIGN KEY (`league_id`) REFERENCES `leagues` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_ls_champion` FOREIGN KEY (`champion_player_id`) REFERENCES `players` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_ls_champion_tiebreak` FOREIGN KEY (`champion_tiebreak_player_id`) REFERENCES `players` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_ls_closed_by` FOREIGN KEY (`closed_by`) REFERENCES `players` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_ls_losers_winner` FOREIGN KEY (`losers_winner_player_id`) REFERENCES `players` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -456,6 +477,33 @@ CREATE TABLE `scores` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `season_archive_standings` (
+  `season_id` int unsigned NOT NULL,
+  `player_id` int unsigned NOT NULL,
+  `player_name` varchar(255) NOT NULL,
+  `final_rank` int unsigned NOT NULL,
+  `fedex_points` int NOT NULL DEFAULT '0',
+  `regular_points` decimal(10,2) NOT NULL DEFAULT '0.00',
+  `playoff_points` decimal(10,2) NOT NULL DEFAULT '0.00',
+  `losers_bracket_points` decimal(10,2) NOT NULL DEFAULT '0.00',
+  `tournaments_played` int NOT NULL DEFAULT '0',
+  `prize_quota` decimal(10,2) NOT NULL DEFAULT '0.00',
+  `prize_skins` decimal(10,2) NOT NULL DEFAULT '0.00',
+  `prize_ctp` decimal(10,2) NOT NULL DEFAULT '0.00',
+  `prize_side_games` decimal(10,2) NOT NULL DEFAULT '0.00',
+  `prize_playoffs` decimal(10,2) NOT NULL DEFAULT '0.00',
+  `prize_money` decimal(10,2) NOT NULL DEFAULT '0.00',
+  `end_quota_18` int DEFAULT NULL,
+  `end_quota_9` int DEFAULT NULL,
+  `archived_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`season_id`,`player_id`),
+  KEY `idx_sas_player` (`player_id`),
+  CONSTRAINT `fk_sas_player` FOREIGN KEY (`player_id`) REFERENCES `players` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_sas_season` FOREIGN KEY (`season_id`) REFERENCES `league_seasons` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `season_player_stats` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `season_id` int unsigned NOT NULL,
@@ -470,6 +518,21 @@ CREATE TABLE `season_player_stats` (
   KEY `idx_sps_player_id` (`player_id`),
   CONSTRAINT `fk_sps_player` FOREIGN KEY (`player_id`) REFERENCES `players` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_sps_season` FOREIGN KEY (`season_id`) REFERENCES `league_seasons` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `season_playoff_prizes` (
+  `season_id` int unsigned NOT NULL,
+  `player_id` int unsigned NOT NULL,
+  `bracket_type` enum('playoff','losers') NOT NULL,
+  `place` tinyint unsigned NOT NULL,
+  `amount` decimal(10,2) NOT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`season_id`,`player_id`,`bracket_type`),
+  KEY `idx_spp_player` (`player_id`),
+  CONSTRAINT `fk_spp_player` FOREIGN KEY (`player_id`) REFERENCES `players` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_spp_season` FOREIGN KEY (`season_id`) REFERENCES `league_seasons` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -795,6 +858,19 @@ CREATE TABLE `tournament_skin_winners` (
   CONSTRAINT `tournament_skin_winners_ibfk_3` FOREIGN KEY (`player_id`) REFERENCES `players` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+/*!50001 DROP VIEW IF EXISTS `league_player_season_totals`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = utf8mb4 */;
+/*!50001 SET character_set_results     = utf8mb4 */;
+/*!50001 SET collation_connection      = utf8mb4_unicode_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 DEFINER=`root`@`%` SQL SECURITY DEFINER */
+/*!50001 VIEW `league_player_season_totals` AS select `lp`.`league_id` AS `league_id`,`ls`.`id` AS `season_id`,`ls`.`season_year` AS `season_year`,`lp`.`player_id` AS `player_id`,cast(coalesce(`pts`.`fedex_points`,0) as signed) AS `fedex_points`,cast(coalesce(`pts`.`tournaments_played`,0) as signed) AS `tournaments_played`,cast(coalesce(`pay`.`prize_quota`,0) as decimal(10,2)) AS `prize_quota`,cast(coalesce(`pay`.`prize_skins`,0) as decimal(10,2)) AS `prize_skins`,cast(coalesce(`pay`.`prize_ctp`,0) as decimal(10,2)) AS `prize_ctp`,cast(coalesce(`pay`.`prize_side_games`,0) as decimal(10,2)) AS `prize_side_games`,cast(coalesce(`po2`.`prize_playoffs`,0) as decimal(10,2)) AS `prize_playoffs`,cast((coalesce(`pay`.`prize_money`,0) + coalesce(`po2`.`prize_playoffs`,0)) as decimal(10,2)) AS `prize_money` from ((((`league_players` `lp` join `league_seasons` `ls` on((`ls`.`league_id` = `lp`.`league_id`))) left join (select `t`.`season_id` AS `season_id`,`tpp`.`player_id` AS `player_id`,sum(`tpp`.`points_awarded`) AS `fedex_points`,count(0) AS `tournaments_played` from (`tournament_paradise_points` `tpp` join `tournament` `t` on((`t`.`id` = `tpp`.`tournament_id`))) group by `t`.`season_id`,`tpp`.`player_id`) `pts` on(((`pts`.`season_id` = `ls`.`id`) and (`pts`.`player_id` = `lp`.`player_id`)))) left join (select `t`.`season_id` AS `season_id`,`po`.`player_id` AS `player_id`,sum((case when (`po`.`category` = 'quota') then `po`.`amount` else 0 end)) AS `prize_quota`,sum((case when (`po`.`category` = 'skins') then `po`.`amount` else 0 end)) AS `prize_skins`,sum((case when (`po`.`category` = 'ctp') then `po`.`amount` else 0 end)) AS `prize_ctp`,sum((case when (`po`.`category` = 'side_games') then `po`.`amount` else 0 end)) AS `prize_side_games`,sum(`po`.`amount`) AS `prize_money` from (`tournament_payouts` `po` join `tournament` `t` on((`t`.`id` = `po`.`tournament_id`))) group by `t`.`season_id`,`po`.`player_id`) `pay` on(((`pay`.`season_id` = `ls`.`id`) and (`pay`.`player_id` = `lp`.`player_id`)))) left join (select `season_playoff_prizes`.`season_id` AS `season_id`,`season_playoff_prizes`.`player_id` AS `player_id`,sum(`season_playoff_prizes`.`amount`) AS `prize_playoffs` from `season_playoff_prizes` group by `season_playoff_prizes`.`season_id`,`season_playoff_prizes`.`player_id`) `po2` on(((`po2`.`season_id` = `ls`.`id`) and (`po2`.`player_id` = `lp`.`player_id`)))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
 /*!50001 DROP VIEW IF EXISTS `league_player_totals`*/;
 /*!50001 SET @saved_cs_client          = @@character_set_client */;
 /*!50001 SET @saved_cs_results         = @@character_set_results */;
