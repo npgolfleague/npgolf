@@ -233,9 +233,21 @@ export function Leaderboard() {
 
       const response = await scoresAPI.updateCtpWinners(tournamentId, payload);
       const updatedWinners = response.data || [];
-      setCtpWinners(updatedWinners);
       setCtpDraftRows(buildCtpDraftRows(ctpAdminOptions.holes, updatedWinners));
       setCtpAdminSuccess('Closest-to-the-pin winners updated.');
+
+      // Show the new winners (the list can include scorecard winners for other
+      // holes) and prizes. The save worked even if this refresh fails.
+      try {
+        const [ctpRes, leaderboardRes] = await Promise.all([
+          scoresAPI.getCtpWinners(tournamentId),
+          leaderboardAPI.get(tournamentId)
+        ]);
+        setCtpWinners(ctpRes.data || []);
+        setLeaderboard(leaderboardRes.data.leaderboard || leaderboardRes.data);
+      } catch (refreshErr) {
+        console.error('Failed to refresh after saving CTP winners:', refreshErr);
+      }
     } catch (err) {
       console.error('Failed to update CTP winners:', err);
       setCtpAdminError(err.response?.data?.error || 'Failed to update CTP winners');
@@ -1087,7 +1099,7 @@ export function Leaderboard() {
       {canManageCtp && !isArchivedRound(tournament) && ctpAdminOptions.holes.length > 0 && (
         <div className="mt-6 bg-amber-50 border border-amber-200 rounded-lg p-6">
           <h2 className="text-2xl font-bold text-amber-900 mb-1">Manage Closest to the Pin</h2>
-          <p className="text-sm text-amber-800 mb-4">League admins and super admins can assign or update winners by CTP hole.</p>
+          <p className="text-sm text-amber-800 mb-4">League admins and super admins can assign or update winners by CTP hole. Until the round is completed, a hole set to "No winner" goes to the closest entry on the scorecards.</p>
 
           {ctpAdminError && (
             <div className="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">

@@ -3,6 +3,7 @@ const pool = require('../db');
 const { getLeagueId } = require('../utils/league');
 const { getHoleReveal } = require('../utils/holeReveal');
 const { quotaSql, recentAverageQuota } = require('../utils/leagueQuota');
+const { resolveCtpWinners } = require('../ctp');
 const router = express.Router();
 
 // GET /api/leaderboard/:tournamentId - Get leaderboard for a tournament
@@ -244,111 +245,47 @@ router.get('/:tournamentId', async (req, res) => {
       });
     }
 
-    if (savedCtpWinners.length > 0) {
-      const normalizedSavedCtpWinners = [];
-      const seenCtpHoles = new Set();
-      const sortedSavedCtpWinners = [...savedCtpWinners].sort(
-        (a, b) => Number(a.hole_number) - Number(b.hole_number)
-      );
-
-      for (const winner of sortedSavedCtpWinners) {
-        const holeNumber = Number(winner.hole_number);
-        if (!Number.isFinite(holeNumber) || seenCtpHoles.has(holeNumber)) {
-          continue;
-        }
-
-        seenCtpHoles.add(holeNumber);
-        normalizedSavedCtpWinners.push(winner);
-
-        if (holeCount === 9 && normalizedSavedCtpWinners.length >= 2) {
-          break;
-        }
-      }
-
-      normalizedSavedCtpWinners.forEach((winner) => {
-        if (!ctpPrizes[winner.player_id]) {
-          ctpPrizes[winner.player_id] = {
-            count: 0,
-            prize: 0,
-            holes: []
-          };
-        }
-
-        ctpPrizes[winner.player_id].count++;
-        ctpPrizes[winner.player_id].holes.push(winner.hole_number);
-      });
-
-      const explicitCtpPrizeTotal = normalizedSavedCtpWinners.reduce(
-        (sum, winner) => sum + Number(winner.prize_money || 0),
-        0
-      );
-      const hasExplicitCtpPrizes = explicitCtpPrizeTotal > 0;
-      const canUseExplicitCtpPrizes = hasExplicitCtpPrizes && explicitCtpPrizeTotal <= ctpPrizePot + 0.01;
-      if (canUseExplicitCtpPrizes) {
-        normalizedSavedCtpWinners.forEach((winner) => {
-          ctpPrizes[winner.player_id].prize += Number(winner.prize_money || 0);
-        });
-      } else {
-        const ctpWinnerCount = normalizedSavedCtpWinners.length;
-        const ctpPrizePerWinner = ctpWinnerCount > 0 ? Math.floor(ctpPrizePot / ctpWinnerCount) : 0;
-        Object.keys(ctpPrizes).forEach((playerId) => {
-          ctpPrizes[playerId].prize = ctpPrizes[playerId].count * ctpPrizePerWinner;
-        });
-      }
-    } else {
-      const [ctpWinners] = await pool.query(`
-        SELECT 
-          h.id as hole_id,
-          h.hole_number,
-          s.player_id,
-          p.name as player_name,
-          s.ctp_feet,
-          s.ctp_inches,
-          (s.ctp_feet * 12 + s.ctp_inches) as total_inches
-        FROM scores s
-        JOIN hole h ON s.hole_id = h.id
-        JOIN hole_tee ht_par ON ht_par.hole_id = h.id AND ht_par.par = 3
-        JOIN players p ON s.player_id = p.id
-        JOIN tournament_players tp ON tp.tournament_id = s.tournament_id AND tp.player_id = s.player_id
-        WHERE s.tournament_id = ? 
-          AND s.ctp_feet IS NOT NULL
-          AND p.active = 1
-          AND tp.skins_ctp_paid = 1
-        ORDER BY h.hole_number, total_inches ASC
-      `, [tournamentId]);
-
-      const ctpByHole = {};
-      ctpWinners.forEach(ctp => {
-        if (!ctpByHole[ctp.hole_number]) {
-          ctpByHole[ctp.hole_number] = ctp;
-        }
-      });
-
-      let ctpWinningHoles = Object.keys(ctpByHole)
-        .map(Number)
-        .sort((a, b) => a - b);
-
-      if (holeCount === 9) {
-        ctpWinningHoles = ctpWinningHoles.slice(0, 2);
-      }
-
-      const ctpWinnerCount = ctpWinningHoles.length;
-      const ctpPrizePerWinner = ctpWinnerCount > 0 ? Math.floor(ctpPrizePot / ctpWinnerCount) : 0;
-
-      ctpWinningHoles.forEach((holeNumber) => {
-        const winner = ctpByHole[holeNumber];
-        if (!ctpPrizes[winner.player_id]) {
-          ctpPrizes[winner.player_id] = {
-            count: 0,
-            prize: 0,
-            holes: []
-          };
-        }
-        ctpPrizes[winner.player_id].count++;
-        ctpPrizes[winner.player_id].prize += ctpPrizePerWinner;
-        ctpPrizes[winner.player_id].holes.push(winner.hole_number);
-      });
+    // A completed round has its winners saved. Until then, holes without an
+    // admin's winner go to the closest entry on the scorecards.
+    const ctpWinnersAreFinal = isCompleted && savedCtpWinners.length > 0;
+    let cardCtpWinners = [];
+    if (!ctpWinnersAreFinal) {
+      [cardCtpWinners] = await pool.query(`
+      SELECT 
+        h.id as hole_id,
+        h.hole_number,
+        s.player_id,
+        p.name as player_name,
+        s.ctp_feet,
+        s.ctp_inches,
+        (s.ctp_feet * 12 + s.ctp_inches) as total_inches
+      FROM scores s
+      JOIN hole h ON s.hole_id = h.id
+      JOIN hole_tee ht_par ON ht_par.hole_id = h.id AND ht_par.par = 3
+      JOIN players p ON s.player_id = p.id
+      JOIN tournament_players tp ON tp.tournament_id = s.tournament_id AND tp.player_id = s.player_id
+      WHERE s.tournament_id = ? 
+        AND s.ctp_feet IS NOT NULL
+        AND p.active = 1
+        AND tp.skins_ctp_paid = 1
+      ORDER BY h.hole_number, total_inches ASC
+    `, [tournamentId]);
     }
+
+    const resolvedCtpWinners = resolveCtpWinners(savedCtpWinners, cardCtpWinners, holeCount);
+    const savedCtpPrizeTotal = resolvedCtpWinners.reduce((sum, winner) => sum + Number(winner.prize_money || 0), 0);
+    const useSavedCtpPrizes = ctpWinnersAreFinal && savedCtpPrizeTotal > 0 && savedCtpPrizeTotal <= ctpPrizePot + 0.01;
+    const ctpPrizePerWinner = resolvedCtpWinners.length > 0 ? Math.floor(ctpPrizePot / resolvedCtpWinners.length) : 0;
+
+    resolvedCtpWinners.forEach((winner) => {
+      if (!ctpPrizes[winner.player_id]) {
+        ctpPrizes[winner.player_id] = { count: 0, prize: 0, holes: [] };
+      }
+      ctpPrizes[winner.player_id].count++;
+      ctpPrizes[winner.player_id].prize += useSavedCtpPrizes ? Number(winner.prize_money || 0) : ctpPrizePerWinner;
+      ctpPrizes[winner.player_id].holes.push(winner.hole_number);
+    });
+
     // Calculate over/under for each player first
     const playersWithOverUnder = rows.map((player) => {
       const playerSkins = skins[player.id]?.count || 0;

@@ -5,6 +5,8 @@ const { requireAdmin, requireAuth, assertLeagueAdmin, AuthError } = require('../
 const { requireOpenSeason, requireOpenSeasonForScores, requireOpenSeasonForScore } = require('../middleware/season');
 const { getHoleReveal, isScoreVisibleToPlayer, getUserFoursomes } = require('../utils/holeReveal');
 const { pointsForScore, loadPointsTable, loadPar } = require('../utils/quotaPoints');
+const { NINE_HOLE_WINNERS, resolveCtpWinners, splitCtpPrizes } = require('../ctp');
+const { rebuildTournamentPayouts } = require('../payouts');
 
 // True when the signed-in user is a league admin (admins see and fix everything).
 const isLeagueAdmin = async (req) => {
@@ -663,17 +665,41 @@ router.put('/tournament/:tournamentId/ctp-winners', requireAdmin, requireOpenSea
           throw new Error(`Invalid inches value for hole ${holeNumber}`);
         }
 
+        // The form sends every hole, and an unchanged scorecard winner isn't the
+        // admin's choice. MySQL sets columns in order, so compare before updating.
         await connection.query(
           `INSERT INTO tournament_ctp_winners
-            (tournament_id, hole_id, hole_number, player_id, ctp_feet, ctp_inches, ctp_image_url, prize_money)
-           VALUES (?, ?, ?, ?, ?, ?, NULL, 0.00)
+            (tournament_id, hole_id, hole_number, player_id, ctp_feet, ctp_inches, ctp_image_url, prize_money, entered_by_admin)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, 0.00, 1)
            ON DUPLICATE KEY UPDATE
+             entered_by_admin = IF(player_id = VALUES(player_id) AND ctp_feet <=> VALUES(ctp_feet)
+               AND ctp_inches <=> VALUES(ctp_inches), entered_by_admin, 1),
+             ctp_image_url = IF(player_id = VALUES(player_id), ctp_image_url, NULL),
              player_id = VALUES(player_id),
              ctp_feet = VALUES(ctp_feet),
-             ctp_inches = VALUES(ctp_inches),
-             ctp_image_url = VALUES(ctp_image_url)`,
+             ctp_inches = VALUES(ctp_inches)`,
           [tournamentId, hole.hole_id, holeNumber, playerId, ctpFeet, ctpInches]
         );
+      }
+
+      if (Number(tournament.number_of_holes) === 9) {
+        const [countRows] = await connection.query(
+          'SELECT COUNT(*) AS winners FROM tournament_ctp_winners WHERE tournament_id = ?',
+          [tournamentId]
+        );
+        if (Number(countRows[0]?.winners) > NINE_HOLE_WINNERS) {
+          throw new Error(`A 9-hole round has ${NINE_HOLE_WINNERS} closest-to-the-pin winners. Set the other holes to "No winner".`);
+        }
+      }
+
+      // A completed round has already been paid out, so share the pot again.
+      const [completedRows] = await connection.query(
+        'SELECT 1 FROM tournament_paradise_points WHERE tournament_id = ? LIMIT 1',
+        [tournamentId]
+      );
+      if (completedRows.length > 0) {
+        await splitCtpPrizes(connection, tournamentId);
+        await rebuildTournamentPayouts(connection, tournamentId);
       }
 
       await connection.commit();
@@ -724,12 +750,10 @@ router.get('/tournament/:tournamentId/ctp-winners', async (req, res) => {
       [tournamentId]
     );
 
-    if (savedRows.length > 0) {
-      return res.json(savedRows);
-    }
-
     const [tournamentRows] = await pool.query(
-      'SELECT number_of_holes FROM tournament WHERE id = ? LIMIT 1',
+      `SELECT t.number_of_holes,
+              EXISTS (SELECT 1 FROM tournament_paradise_points tpp WHERE tpp.tournament_id = t.id) AS is_completed
+       FROM tournament t WHERE t.id = ? LIMIT 1`,
       [tournamentId]
     );
 
@@ -738,6 +762,9 @@ router.get('/tournament/:tournamentId/ctp-winners', async (req, res) => {
     }
 
     const tournament = tournamentRows[0];
+    if (savedRows.length > 0 && Number(tournament.is_completed) === 1) {
+      return res.json(savedRows);
+    }
 
     const [rows] = await pool.query(
       `SELECT s.ctp_feet, s.ctp_inches, s.ctp_image_url,
@@ -754,23 +781,9 @@ router.get('/tournament/:tournamentId/ctp-winners', async (req, res) => {
       [tournamentId]
     );
     
-    // Group by hole and get the closest for each
-    const winners = {};
-    rows.forEach(row => {
-      if (!winners[row.hole_number] || 
-          (row.ctp_feet * 12 + row.ctp_inches) < (winners[row.hole_number].ctp_feet * 12 + winners[row.hole_number].ctp_inches)) {
-        winners[row.hole_number] = row;
-      }
-    });
-
-    let result = Object.values(winners).sort((a, b) => a.hole_number - b.hole_number);
-
-    // For 9-hole tournaments, only return 2 CTP winners
-    if (tournament.number_of_holes === 9) {
-      result = result.slice(0, 2);
-    }
-
-    res.json(result);
+    // Until the round is completed: the admin's winners, then the closest on
+    // the scorecards for the other holes (rows are already closest first).
+    res.json(resolveCtpWinners(savedRows, rows, tournament.number_of_holes));
   } catch (err) {
     console.error('Error fetching CTP winners:', err);
     res.status(500).json({ error: 'Failed to fetch CTP winners' });
