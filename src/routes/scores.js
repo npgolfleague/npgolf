@@ -674,10 +674,10 @@ router.put('/tournament/:tournamentId/ctp-winners', requireAdmin, requireOpenSea
            ON DUPLICATE KEY UPDATE
              entered_by_admin = IF(player_id = VALUES(player_id) AND ctp_feet <=> VALUES(ctp_feet)
                AND ctp_inches <=> VALUES(ctp_inches), entered_by_admin, 1),
+             ctp_image_url = IF(player_id = VALUES(player_id), ctp_image_url, NULL),
              player_id = VALUES(player_id),
              ctp_feet = VALUES(ctp_feet),
-             ctp_inches = VALUES(ctp_inches),
-             ctp_image_url = VALUES(ctp_image_url)`,
+             ctp_inches = VALUES(ctp_inches)`,
           [tournamentId, hole.hole_id, holeNumber, playerId, ctpFeet, ctpInches]
         );
       }

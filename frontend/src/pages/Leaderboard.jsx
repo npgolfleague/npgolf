@@ -234,9 +234,20 @@ export function Leaderboard() {
       const response = await scoresAPI.updateCtpWinners(tournamentId, payload);
       const updatedWinners = response.data || [];
       setCtpDraftRows(buildCtpDraftRows(ctpAdminOptions.holes, updatedWinners));
-      // The list can also include scorecard winners for the other holes.
-      setCtpWinners((await scoresAPI.getCtpWinners(tournamentId)).data || []);
       setCtpAdminSuccess('Closest-to-the-pin winners updated.');
+
+      // Show the new winners (the list can include scorecard winners for other
+      // holes) and prizes. The save worked even if this refresh fails.
+      try {
+        const [ctpRes, leaderboardRes] = await Promise.all([
+          scoresAPI.getCtpWinners(tournamentId),
+          leaderboardAPI.get(tournamentId)
+        ]);
+        setCtpWinners(ctpRes.data || []);
+        setLeaderboard(leaderboardRes.data.leaderboard || leaderboardRes.data);
+      } catch (refreshErr) {
+        console.error('Failed to refresh after saving CTP winners:', refreshErr);
+      }
     } catch (err) {
       console.error('Failed to update CTP winners:', err);
       setCtpAdminError(err.response?.data?.error || 'Failed to update CTP winners');
