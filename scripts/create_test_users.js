@@ -3,13 +3,20 @@
 // A new random password is generated on each run and printed with the emails;
 // save the output to .env.testusers (git-ignored by the .env.* rule).
 //
+// Never run this against the live database: it creates a working super admin.
+// It refuses to run without --allow-test-users and is left out of the Docker
+// image. Run it on your own computer, with .env pointing at the local database
+// (and no SSH tunnel to the Pi open on that port).
+//
 // Usage:
-//   docker exec npgolf-app node scripts/create_test_users.js [leagueAlias] > .env.testusers
+//   node scripts/create_test_users.js --allow-test-users [leagueAlias] > .env.testusers
 // Default league alias: paradise
 require('dotenv').config();
 const crypto = require('crypto');
 const mysql = require('mysql2/promise');
 const { hashPassword, passwordProblem } = require('../src/utils/passwords');
+
+const ALLOW_FLAG = '--allow-test-users';
 
 const ROLES = [
   ['super_admin', 'Test Super Admin', 'M'],
@@ -27,11 +34,12 @@ const makePassword = () => {
 };
 
 (async () => {
-  if (process.env.NODE_ENV === 'production') {
-    console.error('Refusing to create test users with NODE_ENV=production');
+  const args = process.argv.slice(2);
+  if (!args.includes(ALLOW_FLAG) || process.env.NODE_ENV === 'production') {
+    console.error(`Refusing to run: this creates test logins, including a super admin. On a local database only, add ${ALLOW_FLAG}.`);
     process.exit(1);
   }
-  const alias = process.argv[2] || 'paradise';
+  const alias = args.find((arg) => !arg.startsWith('--')) || 'paradise';
   const conn = await mysql.createConnection({
     host: process.env.DB_HOST || '127.0.0.1',
     port: process.env.DB_PORT ? Number(process.env.DB_PORT) : 3306,
