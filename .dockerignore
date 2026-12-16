@@ -11,3 +11,5 @@ dist
 build
 .git
 frontend/dist
+# Creates test logins, including a super admin: local use only
+scripts/create_test_users.js
