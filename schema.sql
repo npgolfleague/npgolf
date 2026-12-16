@@ -667,6 +667,7 @@ CREATE TABLE `tournament_ctp_winners` (
   `ctp_inches` decimal(3,1) DEFAULT NULL,
   `ctp_image_url` mediumtext,
   `prize_money` decimal(10,2) NOT NULL DEFAULT '0.00',
+  `entered_by_admin` tinyint(1) NOT NULL DEFAULT '0',
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `unique_tournament_ctp_hole` (`tournament_id`,`hole_id`),

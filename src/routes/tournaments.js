@@ -8,6 +8,7 @@ const jwt = require('jsonwebtoken');
 const { sendSMS } = require('../twilio');
 const { sendEmail } = require('../email');
 const { rebuildTournamentPayouts } = require('../payouts');
+const { resolveCtpWinners } = require('../ctp');
 const { SeasonError, assertSeasonOpen } = require('../seasons');
 const { requireOpenSeason } = require('../middleware/season');
 const { escapeHtml, htmlPageHeaders } = require('../utils/html');
@@ -587,26 +588,6 @@ const calculateSkinsByHole = (rows) => {
       score: winners[0].score
     }];
   });
-};
-
-const calculateCtpWinnersByHole = (rows, numberOfHoles) => {
-  const ctpByHole = {};
-
-  rows.forEach((ctp) => {
-    if (!ctpByHole[ctp.hole_number]) {
-      ctpByHole[ctp.hole_number] = ctp;
-    }
-  });
-
-  let winningHoles = Object.keys(ctpByHole)
-    .map(Number)
-    .sort((a, b) => a - b);
-
-  if (Number(numberOfHoles) === 9) {
-    winningHoles = winningHoles.slice(0, 2);
-  }
-
-  return winningHoles.map((holeNumber) => ctpByHole[holeNumber]);
 };
 
 const getPlayoffResultsEmailData = async (db, tournamentId, seasonId, playoffStage) => {
@@ -1650,6 +1631,24 @@ router.post('/:id/complete', requireAdmin, requireOpenSeason, async (req, res) =
       };
     });
 
+    // CTP winners an admin entered are kept. The app only saves scorecard winners
+    // on completion, so before the first one every saved winner is the admin's.
+    const [savedCtpRows] = await connection.query(
+      `SELECT cw.hole_id, cw.hole_number, cw.player_id, p.name AS player_name,
+              cw.ctp_feet, cw.ctp_inches, cw.ctp_image_url, cw.entered_by_admin,
+              EXISTS (SELECT 1 FROM tournament_paradise_points tpp WHERE tpp.tournament_id = t.id) AS was_completed
+       FROM tournament_ctp_winners cw
+       JOIN tournament t ON t.id = cw.tournament_id
+       JOIN hole h ON h.id = cw.hole_id AND h.course_id = t.course_id
+       JOIN players p ON p.id = cw.player_id
+       WHERE cw.tournament_id = ?
+       ORDER BY cw.hole_number ASC`,
+      [tournamentId]
+    );
+    const adminCtpRows = savedCtpRows
+      .filter((row) => Number(row.entered_by_admin) === 1 || Number(row.was_completed) !== 1)
+      .map((row) => ({ ...row, entered_by_admin: 1 }));
+
     await connection.query('DELETE FROM tournament_paradise_points WHERE tournament_id = ?', [tournamentId]);
 
     // Tied players share place and points (e.g. two tied for 1st get 95 each).
@@ -1725,7 +1724,7 @@ router.post('/:id/complete', requireAdmin, requireOpenSeason, async (req, res) =
       [tournamentId]
     );
 
-    const ctpWinners = calculateCtpWinnersByHole(ctpRows, tournamentHoleCount);
+    const ctpWinners = resolveCtpWinners(adminCtpRows, ctpRows, tournamentHoleCount);
 
     const [paidCountsRows] = await connection.query(
       `SELECT
@@ -1774,8 +1773,8 @@ router.post('/:id/complete', requireAdmin, requireOpenSeason, async (req, res) =
 
     for (const winner of ctpWinners) {
       await connection.query(
-        `INSERT INTO tournament_ctp_winners (tournament_id, hole_id, hole_number, player_id, ctp_feet, ctp_inches, ctp_image_url, prize_money)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tournament_ctp_winners (tournament_id, hole_id, hole_number, player_id, ctp_feet, ctp_inches, ctp_image_url, prize_money, entered_by_admin)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           tournamentId,
           winner.hole_id,
@@ -1784,7 +1783,8 @@ router.post('/:id/complete', requireAdmin, requireOpenSeason, async (req, res) =
           winner.ctp_feet,
           winner.ctp_inches,
           winner.ctp_image_url,
-          ctpPrizePerWinner
+          ctpPrizePerWinner,
+          winner.entered_by_admin ? 1 : 0
         ]
       );
     }
