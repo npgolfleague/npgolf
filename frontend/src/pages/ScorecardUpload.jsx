@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useContext } from 'react'
 import { coursesAPI } from '../api'
 import { AuthContext } from '../context/AuthContext'
-import { isAdminCapable } from '../utils/roles'
+import { isSuperAdmin } from '../utils/roles'
 
 const TEE_COLOR_DEFAULTS = {
   Black: '#000000',
@@ -13,7 +13,7 @@ const TEE_COLOR_DEFAULTS = {
 
 export const ScorecardUpload = () => {
   const { user } = useContext(AuthContext)
-  const isAdmin = isAdminCapable(user)
+  const isAdmin = isSuperAdmin(user)
 
   const [courses, setCourses] = useState([])
   const [selectedCourseId, setSelectedCourseId] = useState('')
@@ -136,7 +136,7 @@ export const ScorecardUpload = () => {
   }
 
   if (!isAdmin) {
-    return <div className="p-6 text-red-600 font-semibold">Admin access required.</div>
+    return <div className="p-6 text-red-600 font-semibold">Only site admins can change courses.</div>
   }
 
   return (

@@ -7,6 +7,7 @@ const { getHoleReveal, isScoreVisibleToPlayer, getUserFoursomes } = require('../
 const { pointsForScore, loadPointsTable, loadPar } = require('../utils/quotaPoints');
 const { NINE_HOLE_WINNERS, resolveCtpWinners, splitCtpPrizes } = require('../ctp');
 const { rebuildTournamentPayouts } = require('../payouts');
+const { outsidePlayerProblem } = require('../utils/leaguePlayers');
 
 // True when the signed-in user is a league admin (admins see and fix everything).
 const isLeagueAdmin = async (req) => {
@@ -265,6 +266,14 @@ router.post('/', requireAuth, requireOpenSeasonForScores, async (req, res) => {
     if (!(await isLeagueAdmin(req))) {
       const problem = await findForeignScore(scores, req.user.id);
       if (problem) return res.status(403).json({ error: problem });
+    } else {
+      // Completing a round makes everyone with a score a member of its league.
+      for (const tournamentId of new Set(scores.map((s) => Number(s?.tournament_id)))) {
+        const [rounds] = await pool.query('SELECT league_id FROM tournament WHERE id = ? LIMIT 1', [tournamentId]);
+        const playerIds = scores.filter((s) => Number(s?.tournament_id) === tournamentId).map((s) => s?.player_id);
+        const problem = await outsidePlayerProblem(req.user, tournamentId, rounds[0]?.league_id, playerIds);
+        if (problem) return res.status(403).json({ error: problem });
+      }
     }
 
     // Saved holes lock: once a player has a score saved on a later hole, a

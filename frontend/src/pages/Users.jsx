@@ -1,16 +1,19 @@
 import { quotaForHoles } from '../utils/quota'
-import { useState, useEffect, useContext } from 'react'
+import { useState, useEffect, useContext, useCallback } from 'react'
 import { playersAPI, tournamentsAPI, leaguesAPI, settingsAPI } from '../api'
 import { AuthContext } from '../context/AuthContext'
 import { EditPlayerModal } from '../components/EditPlayerModal'
 import { ConfirmModal } from '../components/ConfirmModal'
+import { DeletePlayerModal } from '../components/DeletePlayerModal'
 import { formatDateOnly } from '../utils/date'
-import { isAdminCapable } from '../utils/roles'
+import { isAdminCapable, isSuperAdmin } from '../utils/roles'
 import { Smartphone } from 'lucide-react'
 
 export const Users = () => {
   const { user } = useContext(AuthContext)
   const adminCapable = isAdminCapable(user)
+  // Site admins choose which leagues to remove a player from; league admins only have this one.
+  const choosesLeagues = isSuperAdmin(user)
   const canManageSuperAdmins = user?.role === 'super_admin'
   const [players, setPlayers] = useState([])
   const [currentLeague, setCurrentLeague] = useState(null)
@@ -27,6 +30,8 @@ export const Users = () => {
   const [inviteSuccess, setInviteSuccess] = useState('')
   const [quotaTooltip, setQuotaTooltip] = useState({ show: false, playerId: null, data: [] })
   const [confirmModal, setConfirmModal] = useState(null)
+  const [deletingPlayer, setDeletingPlayer] = useState(null)
+  const closeDeleteModal = useCallback(() => setDeletingPlayer(null), [])
 
   useEffect(() => {
     fetchPlayers()
@@ -72,10 +77,14 @@ export const Users = () => {
   }
 
   const handleDelete = (player) => {
+    if (choosesLeagues) {
+      setDeletingPlayer(player)
+      return
+    }
     setConfirmModal({
-      title: 'Delete Player',
-      message: `Delete "${player.name}"? This will deactivate the player.`,
-      confirmLabel: 'Delete',
+      title: 'Remove from League',
+      message: `Remove "${player.name}" from this league? They leave the player list, the standings and any rounds they haven't played. Results of rounds they have played are kept. There is no button to add them back.`,
+      confirmLabel: 'Remove',
       danger: true,
       onConfirm: async () => {
         setConfirmModal(null)
@@ -83,7 +92,7 @@ export const Users = () => {
           await playersAPI.delete(player.id)
           setPlayers(prev => prev.filter(p => p.id !== player.id))
         } catch (err) {
-          setError(err.response?.data?.error || 'Failed to delete player')
+          setError(err.response?.data?.error || 'Failed to remove player')
         }
       }
     })
@@ -357,7 +366,7 @@ export const Users = () => {
                               onClick={() => handleDelete(player)}
                               className="text-red-600 hover:text-red-800 font-semibold ml-2"
                             >
-                              Delete
+                              {choosesLeagues ? 'Delete' : 'Remove'}
                             </button>
                           )}
                         </div>
@@ -500,6 +509,16 @@ export const Users = () => {
             player={editingPlayer}
             onClose={handleCloseModal}
             onSave={handleSave}
+          />
+        )}
+        {deletingPlayer && (
+          <DeletePlayerModal
+            player={deletingPlayer}
+            onClose={closeDeleteModal}
+            onDone={() => {
+              closeDeleteModal()
+              fetchPlayers()
+            }}
           />
         )}
         <ConfirmModal

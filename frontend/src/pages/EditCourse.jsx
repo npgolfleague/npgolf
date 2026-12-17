@@ -2,12 +2,12 @@ import { useState, useEffect, useContext } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { coursesAPI } from '../api'
 import { AuthContext } from '../context/AuthContext'
-import { isAdminCapable } from '../utils/roles'
+import { isSuperAdmin } from '../utils/roles'
 
 export const EditCourse = () => {
   const { id } = useParams()
   const { user } = useContext(AuthContext)
-  const isAdmin = isAdminCapable(user)
+  const isAdmin = isSuperAdmin(user)
   const navigate = useNavigate()
 
   const [course, setCourse] = useState(null)
