@@ -1,6 +1,7 @@
 const express = require('express');
 const pool = require('../db');
 const { requireSuperAdmin } = require('../middleware/admin');
+const { siteTextingOn } = require('../twilio');
 
 const router = express.Router();
 
@@ -90,13 +91,15 @@ router.get('/:id', async (req, res) => {
     
     // Get leagues
     const [leagues] = await pool.query(`
-      SELECT id, name, slug, alias, description, season_year, start_date, end_date, active
-      FROM leagues
-      WHERE billing_entity_id = ?
-      ORDER BY name
+      SELECT l.id, l.name, l.slug, l.alias, l.description, l.season_year, l.start_date, l.end_date, l.active,
+             COALESCE(ls.sms_enabled, 0) AS sms_enabled
+      FROM leagues l
+      LEFT JOIN league_settings ls ON ls.league_id = l.id
+      WHERE l.billing_entity_id = ?
+      ORDER BY l.name
     `, [id]);
     
-    res.json({ entity, members, leagues });
+    res.json({ entity, members, leagues, sms_site_enabled: siteTextingOn() });
   } catch (err) {
     console.error('Error fetching billing entity:', err);
     res.status(500).json({ error: 'Failed to fetch billing entity' });

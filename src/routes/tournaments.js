@@ -5,7 +5,7 @@ const { DEFAULT_TABLE } = require('../utils/quotaPoints');
 const router = express.Router();
 const pool = require('../db');
 const jwt = require('jsonwebtoken');
-const { sendSMS } = require('../twilio');
+const { sendLeagueText, getLeagueTexting } = require('../twilio');
 const { sendEmail } = require('../email');
 const { rebuildTournamentPayouts } = require('../payouts');
 const { resolveCtpWinners } = require('../ctp');
@@ -2721,7 +2721,9 @@ router.post('/:id/invite-sms', requireAdmin, async (req, res) => {
       return res.status(404).json({ error: 'Tournament not found' });
     }
     
-    const leagueId = tournamentRows[0].league_id || getLeagueId(req);
+    const leagueId = tournamentRows[0].league_id;
+    const texting = await getLeagueTexting(leagueId);
+    if (!texting.on) return res.status(409).json({ error: texting.reason });
 
     // Get all active players in this league with sms_allowed and phone
     const [players] = await pool.query(
@@ -2743,7 +2745,7 @@ router.post('/:id/invite-sms', requireAdmin, async (req, res) => {
       const joinUrl = rsvpLink(tournamentId, player.id);
       const msg = `Hi ${player.name}, are you playing in the next tournament? Tap to join: ${joinUrl}`;
       try {
-        await sendSMS(player.phone, msg);
+        await sendLeagueText(leagueId, player.phone, msg);
         sent++;
       } catch (err) {
         failed.push({ id: player.id, phone: player.phone, error: err.message });
@@ -2780,7 +2782,9 @@ router.post('/:id/send-sms', requireAdmin, async (req, res) => {
       day: 'numeric'
     });
     
-    const leagueId = tournament.league_id || getLeagueId(req);
+    const leagueId = tournament.league_id;
+    const texting = await getLeagueTexting(leagueId);
+    if (!texting.on) return res.status(409).json({ error: texting.reason });
 
     // Get all active players in this league with sms_allowed and phone
     const [players] = await pool.query(
@@ -2795,21 +2799,16 @@ router.post('/:id/send-sms', requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'No active players with SMS allowed and phone numbers' });
     }
     
-    // Get base URL for RSVP links
-    const baseUrl = process.env.APP_BASE_URL || 'http://192.168.4.111:3000';
-    
     // Send SMS to each player with personalized RSVP link
     let sent = 0, failed = [];
     
     for (const player of players) {
       try {
         const message = `If you are playing ${tournament.course_name} ${tournamentDate} click this link ${rsvpLink(tournamentId, player.id)}`;
-        console.log(`Sending SMS to player ${player.id}`);
-        await sendSMS(player.phone, message);
-        console.log(`✓ SMS sent successfully to ${player.name}`);
+        await sendLeagueText(leagueId, player.phone, message);
         sent++;
       } catch (err) {
-        console.error(`✗ Failed to send SMS to ${player.name} (${player.phone}): ${err.message}`);
+        console.error(`✗ Failed to send SMS to player ${player.id}: ${err.message}`);
         failed.push({ id: player.id, phone: player.phone, error: err.message });
       }
     }
@@ -2852,7 +2851,16 @@ router.post('/:id/send-invitations', requireAdmin, async (req, res) => {
     // Get base URL for RSVP links
     const baseUrl = process.env.APP_BASE_URL || 'http://192.168.4.111:3000';
     
-    const leagueId = tournament.league_id || getLeagueId(req);
+    const leagueId = tournament.league_id;
+
+    // With texting off, "both" still sends the emails and says texts were skipped.
+    let textsSkipped = null;
+    if (method === 'sms' || method === 'both') {
+      const texting = await getLeagueTexting(leagueId);
+      if (!texting.on && method === 'sms') return res.status(409).json({ error: texting.reason });
+      textsSkipped = texting.reason;
+    }
+    const sendTexts = (method === 'sms' || method === 'both') && !textsSkipped;
 
     const [settingsRows] = await pool.query(
       'SELECT outgoing_email_from FROM league_settings WHERE league_id = ? LIMIT 1',
@@ -2867,9 +2875,9 @@ router.post('/:id/send-invitations', requireAdmin, async (req, res) => {
        WHERE lp.league_id = ? AND p.active = 1`;
     const playersParams = [leagueId];
 
-    if (method === 'sms' || !method) {
+    if (method === 'sms') {
       playersQuery += ' AND p.sms_allowed = 1 AND p.phone IS NOT NULL AND p.phone != ""';
-    } else if (method === 'email') {
+    } else if (method === 'email' || (method === 'both' && textsSkipped)) {
       playersQuery += ' AND p.email_allowed = 1 AND p.email IS NOT NULL AND p.email != ""';
     } else if (method === 'both') {
       playersQuery += ' AND ((p.sms_allowed = 1 AND p.phone IS NOT NULL AND p.phone != "") OR (p.email_allowed = 1 AND p.email IS NOT NULL AND p.email != ""))';
@@ -2908,16 +2916,14 @@ router.post('/:id/send-invitations', requireAdmin, async (req, res) => {
       const noUrl = confirmLink(tournamentId, player.id, 'no');
       
       // Send SMS if applicable
-      if ((method === 'sms' || method === 'both') && player.sms_allowed === 1 && player.phone) {
+      if (sendTexts && player.sms_allowed === 1 && player.phone) {
         try {
           let smsMessage = `Hi ${player.name}! Are you playing ${tournament.course_name} on ${tournamentDate}?`;
           if (customMessage) {
             smsMessage += `\n\n${customMessage}`;
           }
           smsMessage += `\n\nYes: ${yesUrl}\nNo: ${noUrl}`;
-          console.log(`Sending SMS to ${player.name} (${player.phone})`);
-          await sendSMS(player.phone, smsMessage);
-          console.log(`✓ SMS sent successfully to ${player.name}`);
+          await sendLeagueText(leagueId, player.phone, smsMessage);
           smsSent++;
         } catch (err) {
           console.error(`✗ Failed to send SMS to ${player.name}: ${err.message}`);
@@ -3009,7 +3015,7 @@ router.post('/:id/send-invitations', requireAdmin, async (req, res) => {
     }
 
     const response = {
-      sms: { sent: smsSent, failed: smsFailed },
+      sms: { sent: smsSent, failed: smsFailed, ...(textsSkipped ? { skipped: textsSkipped } : {}) },
       email: { sent: emailSent, failed: emailFailed },
       total: players.length
     };

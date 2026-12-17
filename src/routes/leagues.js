@@ -4,6 +4,7 @@ const { QUOTA_METHODS } = require('../utils/leagueQuota');
 const { pointsTablesError, resolvePointsTables } = require('../utils/pointsTables');
 const { requireAdmin, requireAuth, requireSuperAdmin } = require('../middleware/admin');
 const { hideContacts, hideFields, LEAGUE_CONTACTS, SETTINGS_CONTACTS } = require('../utils/privacy');
+const { siteTextingOn } = require('../twilio');
 const seasons = require('../seasons');
 const router = express.Router();
 
@@ -27,6 +28,13 @@ function normalizeSemicolonEmails(value) {
   }
 
   return { normalized: emails.join('; ') };
+}
+
+// Texting status shown with the settings. It is changed only through
+// PUT /:id/texting, never by saving settings.
+function textingStatus(row) {
+  const leagueOn = Number(row?.sms_enabled) === 1;
+  return { sms_enabled: leagueOn ? 1 : 0, sms_site_enabled: siteTextingOn(), texting_on: leagueOn && siteTextingOn() };
 }
 
 function normalizeOptionalText(value) {
@@ -233,12 +241,14 @@ router.get('/:id/settings', async (req, res) => {
         championship_pot: Number(seasonRow?.championship_pot) || 0,
         losers_bracket_pot: Number(seasonRow?.losers_bracket_pot) || 0,
         season_id: seasonRow?.id || null,
-        season_year: Number(seasonRow?.season_year) || await getLeagueSeasonYear(id)
+        season_year: Number(seasonRow?.season_year) || await getLeagueSeasonYear(id),
+        ...textingStatus(null)
       });
     }
     
     res.json(await hideFields(req, {
       ...rows[0],
+      ...textingStatus(rows[0]),
       points_tables: resolvePointsTables(rows[0]?.points_tables),
       championship_pot: Number(seasonRow?.championship_pot) || 0,
       losers_bracket_pot: Number(seasonRow?.losers_bracket_pot) || 0,
@@ -358,6 +368,7 @@ router.put('/:id/settings', requireAdmin, async (req, res) => {
     const seasonRow = await getCurrentLeagueSeasonRow(id);
     res.json({
       ...rows[0],
+      ...textingStatus(rows[0]),
       points_tables: resolvePointsTables(rows[0]?.points_tables),
       championship_pot: Number(seasonRow?.championship_pot) || 0,
       losers_bracket_pot: Number(seasonRow?.losers_bracket_pot) || 0,
@@ -367,6 +378,30 @@ router.put('/:id/settings', requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('Error updating league settings:', err);
     res.status(500).json({ error: 'Failed to update league settings' });
+  }
+});
+
+// PUT /api/leagues/:id/texting { enabled: boolean } - turn a league's text
+// messages on or off. Only the super_admin role: league admins, and the older
+// "admin" role, can see the setting but not change it.
+router.put('/:id/texting', requireSuperAdmin, async (req, res) => {
+  if (req.user?.role !== 'super_admin') {
+    return res.status(403).json({ error: 'Only a super admin can turn text messages on or off' });
+  }
+  const id = Number(req.params.id);
+  const { enabled } = req.body || {};
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid league id' });
+  if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled must be true or false' });
+  try {
+    const [leagueRows] = await pool.query('SELECT id FROM leagues WHERE id = ? LIMIT 1', [id]);
+    if (leagueRows.length === 0) return res.status(404).json({ error: 'League not found' });
+    await pool.query('INSERT IGNORE INTO league_settings (league_id) VALUES (?)', [id]);
+    await pool.query('UPDATE league_settings SET sms_enabled = ? WHERE league_id = ?', [enabled ? 1 : 0, id]);
+    console.log(`Texting turned ${enabled ? 'on' : 'off'} for league ${id} by player ${req.user.id}`);
+    return res.json({ league_id: id, ...textingStatus({ sms_enabled: enabled ? 1 : 0 }) });
+  } catch (err) {
+    console.error('Error changing league texting:', err);
+    return res.status(500).json({ error: 'Failed to change text messages for the league' });
   }
 });
 

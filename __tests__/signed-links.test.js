@@ -22,7 +22,7 @@ beforeEach(() => {
   pool.query.mockReset().mockImplementation(async (sql) => {
     if (sql.startsWith('SELECT ls.status')) return [[round]];
     if (sql.includes('FROM tournament t')) return [[{ id: 3, date: '2027-03-17', course_name: 'C' }]];
-    if (sql.includes('FROM players')) return [[{ id: 9, name: 'Pat', phone: '+1', sms_allowed: 0, email_allowed: 0 }]];
+    if (sql.includes('FROM players')) return [[{ id: 9, name: 'Pat', phone: '(813) 555-0100', sms_allowed: 0, email_allowed: 0 }]];
     return [[]];
   });
 });

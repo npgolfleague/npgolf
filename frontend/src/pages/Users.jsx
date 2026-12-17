@@ -1,6 +1,6 @@
 import { quotaForHoles } from '../utils/quota'
 import { useState, useEffect, useContext } from 'react'
-import { playersAPI, tournamentsAPI, leaguesAPI } from '../api'
+import { playersAPI, tournamentsAPI, leaguesAPI, settingsAPI } from '../api'
 import { AuthContext } from '../context/AuthContext'
 import { EditPlayerModal } from '../components/EditPlayerModal'
 import { ConfirmModal } from '../components/ConfirmModal'
@@ -17,6 +17,7 @@ export const Users = () => {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [editingPlayer, setEditingPlayer] = useState(null)
+  const [textingOn, setTextingOn] = useState(false)
   const [smsModal, setSmsModal] = useState({ open: false, player: null })
   const [smsMessage, setSmsMessage] = useState('')
   const [smsSending, setSmsSending] = useState(false)
@@ -30,6 +31,7 @@ export const Users = () => {
   useEffect(() => {
     fetchPlayers()
     leaguesAPI.current().then(response => setCurrentLeague(response.data)).catch(() => {})
+    settingsAPI.get().then(response => setTextingOn(Boolean(response.data?.texting_on))).catch(() => {})
   }, [])
 
   const cupName = currentLeague?.cup_name || 'Paradise Cup'
@@ -243,11 +245,12 @@ export const Users = () => {
     const hasPhone = Boolean(player.phone && String(player.phone).trim())
     const hasEmail = Boolean(player.email && String(player.email).trim())
 
-    const smsEligible = Boolean(player.sms_allowed && hasPhone)
+    const smsEligible = Boolean(textingOn && player.sms_allowed && hasPhone)
     const emailEligible = Boolean(player.email_allowed && hasEmail)
 
     let smsReason = ''
-    if (!player.sms_allowed) smsReason = 'SMS not enabled by player'
+    if (!textingOn) smsReason = 'Text messages are turned off for this league'
+    else if (!player.sms_allowed) smsReason = 'SMS not enabled by player'
     else if (!hasPhone) smsReason = 'No phone number on file'
 
     let emailReason = ''
@@ -258,7 +261,7 @@ export const Users = () => {
   }
 
   const inviteEligibility = getInviteEligibility(inviteModal.player)
-  const bothInviteEligible = inviteEligibility.smsEligible || inviteEligibility.emailEligible
+  const bothInviteEligible = textingOn && (inviteEligibility.smsEligible || inviteEligibility.emailEligible)
 
   return (
     <div className="min-h-screen bg-gray-100">
@@ -331,8 +334,10 @@ export const Users = () => {
                           {adminCapable && player.phone && (
                             <button 
                               onClick={() => handleOpenSmsModal(player)}
-                              className="text-green-600 hover:text-green-800 font-semibold ml-2"
-                              title="Send SMS"
+                              disabled={!textingOn || !player.sms_allowed}
+                              className="text-green-600 hover:text-green-800 font-semibold ml-2 disabled:text-gray-300"
+                              aria-label={`Text ${player.name}`}
+                              title={!textingOn ? 'Text messages are turned off for this league' : !player.sms_allowed ? 'This player has not agreed to texts' : 'Send SMS'}
                             >
                               <Smartphone className="w-4 h-4 inline" />
                             </button>
@@ -474,7 +479,7 @@ export const Users = () => {
                 >
                   {invitingPlayerId ? 'Sending...' : 'Both SMS + Email'}
                 </button>
-                {!bothInviteEligible && (
+                {!inviteEligibility.smsEligible && !inviteEligibility.emailEligible && (
                   <p className="text-xs text-gray-600">No available invitation channels for this player.</p>
                 )}
               </div>

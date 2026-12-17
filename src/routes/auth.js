@@ -2,7 +2,7 @@ const express = require('express');
 const pool = require('../db');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
-const { sendSMS } = require('../twilio');
+const { sendLeagueText, TextingOffError } = require('../twilio');
 const { sendEmail } = require('../email');
 const { escapeHtml } = require('../utils/html');
 const { optInLink } = require('../utils/signedLinks');
@@ -211,15 +211,15 @@ router.post('/register', limitByIp(registerLimit), async (req, res) => {
       [targetLeague.id, userId]
     );
 
-    // Send SMS opt-in message (only if SMS is enabled and user opted in)
+    // They ticked the texting box: confirm it by text, if this league sends texts.
     if (sms_allowed) {
-      const smsMessage = `Welcome to NP Golf League! Click this link to confirm SMS notifications: ${optInLink('sms', userId)}`;
+      const smsMessage = `Welcome! Tap this link to confirm text messages: ${optInLink('sms', userId)} - reply STOP to opt out anytime`;
       
       try {
-        await sendSMS(phone, smsMessage);
-        console.log(`SMS opt-in confirmation sent to new player: ${name} (${phone})`);
+        await sendLeagueText(targetLeague.id, phone, smsMessage);
+        console.log(`SMS opt-in confirmation sent to new player ${userId}`);
       } catch (smsErr) {
-        console.error('Failed to send SMS opt-in:', smsErr);
+        if (!(smsErr instanceof TextingOffError)) console.error('Failed to send SMS opt-in:', smsErr.message);
         // Don't fail registration if SMS fails
       }
     }

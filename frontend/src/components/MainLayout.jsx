@@ -5,7 +5,7 @@ import { isAdminCapable } from '../utils/roles'
 import { useAppVersion, formatVersionShort, formatDateTime } from '../utils/version'
 import {
   LayoutDashboard, ClipboardList, Users, Trophy, Flag, BookOpen,
-  Info, Target, Inbox, Settings, Shield, LogOut, ChevronLeft, ChevronRight, Building2, Menu, History
+  Info, Target, Inbox, Settings, Shield, LogOut, ChevronLeft, ChevronRight, Building2, Menu, History, Smartphone
 } from 'lucide-react'
 
 export const MainLayout = () => {
@@ -35,6 +35,7 @@ export const MainLayout = () => {
     { path: '/league', label: 'League Info', icon: Shield },
     { path: '/seasons', label: 'Seasons', icon: History },
     { path: '/rules', label: 'Rules', icon: BookOpen },
+    { path: '/app/texts', label: 'Text Messages', icon: Smartphone },
     { path: '/app/about', label: 'About', icon: Info }
   ]
 

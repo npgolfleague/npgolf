@@ -2,14 +2,14 @@ const express = require('express');
 const pool = require('../db');
 const { quotasFromHistory } = require('../utils/leagueQuota');
 const { passwordProblem, hashPassword } = require('../utils/passwords');
-const { sendSMS } = require('../twilio');
+const { sendLeagueText, getLeagueTexting, normalizePhone, TextingOffError } = require('../twilio');
 const { getLeagueId } = require('../utils/league');
 const { rebuildLeaguePayouts } = require('../payouts');
 const { getCurrentSeason } = require('../seasons');
 const { requireAdmin, requireAuth, isSuperAdminRole, isAdminCapableRole } = require('../middleware/admin');
 const { hideContacts } = require('../utils/privacy');
 const { escapeHtml, htmlPageHeaders } = require('../utils/html');
-const { optInLink, requireSignedLink } = require('../utils/signedLinks');
+const { requireSignedLink } = require('../utils/signedLinks');
 const { requireTwilioSignature } = require('../middleware/twilio');
 const router = express.Router();
 
@@ -77,7 +77,6 @@ router.post('/', requireAdmin, async (req, res) => {
     quota_18,
     quota_9,
     role,
-    sms_allowed,
     email_allowed
   } = req.body;
   if (!name || !email) return res.status(400).json({ error: 'name and email are required' });
@@ -132,7 +131,7 @@ router.post('/', requireAdmin, async (req, res) => {
         sex || null,
         activeValue,
         requestedRole,
-        sms_allowed !== undefined ? sms_allowed : 0,
+        0, // only the player can agree to texts
         email_allowed !== undefined ? email_allowed : 1,
         hashed
       ]
@@ -162,19 +161,8 @@ router.post('/', requireAdmin, async (req, res) => {
       [req.league.id, insertedId]
     );
     
-    // Send SMS opt-in message if phone number is provided
-    if (phone) {
-      try {
-        const message = `Click on this link ${optInLink('sms', insertedId)} to authorize receiving text messages - opt out anytime by replying with 'STOP' to any text message`;
-        console.log(`Sending SMS opt-in to new player ${insertedId}`);
-        await sendSMS(phone, message);
-        console.log(`✓ SMS opt-in sent successfully to ${name}`);
-      } catch (smsErr) {
-        console.error(`✗ Failed to send SMS opt-in to ${name} (${phone}):`, smsErr.message);
-        // Don't fail player creation if SMS fails
-      }
-    }
-    
+    // No text goes to a new player: they haven't agreed to any yet.
+
     // Log successful creation for easier debugging (id and email only)
     try {
       console.log(`Player created id=${insertedId} email=${email}`);
@@ -241,7 +229,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
   try {
     const leagueId = getLeagueId(req);
     const [targetRows] = await pool.query(
-      `SELECT p.id, p.role, p.email
+      `SELECT p.id, p.role, p.email, p.phone, p.sms_allowed
        FROM players p
        INNER JOIN league_players lp ON lp.player_id = p.id
        WHERE p.id = ? AND lp.league_id = ?
@@ -284,7 +272,15 @@ router.put('/:id', requireAdmin, async (req, res) => {
     if (sex !== undefined) { updates.push('sex = ?'); values.push(sex); }
     if (active !== undefined) { updates.push('active = ?'); values.push(active); }
     if (role !== undefined) { updates.push('role = ?'); values.push(role); }
-    if (req.body.sms_allowed !== undefined) { updates.push('sms_allowed = ?'); values.push(req.body.sms_allowed); }
+    // Only the player can agree to texts (PUT /me/texting), and only for the
+    // number they agreed with. An admin can turn texts off.
+    const sameNumber = (a, b) => (normalizePhone(a) ?? (a || '')) === (normalizePhone(b) ?? (b || ''));
+    const newNumber = phone !== undefined && !sameNumber(phone, target.phone);
+    const turnedOff = req.body.sms_allowed !== undefined && !Number(req.body.sms_allowed);
+    if (newNumber || turnedOff) updates.push('sms_allowed = 0');
+    else if (Number(req.body.sms_allowed) && !Number(target.sms_allowed)) {
+      return res.status(403).json({ error: 'Only the player can agree to text messages, from their own Text Messages page' });
+    }
     if (req.body.email_allowed !== undefined) { updates.push('email_allowed = ?'); values.push(req.body.email_allowed); }
     if (default_tee_name !== undefined) { updates.push('default_tee_name = ?'); values.push(default_tee_name || null); }
     
@@ -332,6 +328,37 @@ router.put('/:id', requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('DB error', err);
     res.status(500).json({ error: 'Database error' });
+  }
+});
+
+// GET /api/players/me/texting - the signed-in player's own choice about texts
+router.get('/me/texting', requireAuth, async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT phone, sms_allowed FROM players WHERE id = ? LIMIT 1', [req.user.id]);
+    const texting = await getLeagueTexting(getLeagueId(req));
+    return res.json({ phone: rows[0]?.phone || null, sms_allowed: Number(rows[0]?.sms_allowed) === 1, league_texting_on: texting.on });
+  } catch (err) {
+    console.error('DB error', err);
+    return res.status(500).json({ error: 'Database error' });
+  }
+});
+
+// PUT /api/players/me/texting { sms_allowed: boolean } - agree to texts, or stop them
+router.put('/me/texting', requireAuth, async (req, res) => {
+  const { sms_allowed } = req.body || {};
+  if (typeof sms_allowed !== 'boolean') return res.status(400).json({ error: 'sms_allowed must be true or false' });
+  try {
+    if (sms_allowed) {
+      const [rows] = await pool.query('SELECT phone FROM players WHERE id = ? LIMIT 1', [req.user.id]);
+      if (!normalizePhone(rows[0]?.phone)) {
+        return res.status(400).json({ error: 'There is no valid mobile number on your account. Ask your league admin to add it.' });
+      }
+    }
+    await pool.execute('UPDATE players SET sms_allowed = ? WHERE id = ?', [sms_allowed ? 1 : 0, req.user.id]);
+    return res.json({ sms_allowed });
+  } catch (err) {
+    console.error('DB error', err);
+    return res.status(500).json({ error: 'Database error' });
   }
 });
 
@@ -521,14 +548,21 @@ router.post('/:id/send-sms', requireAdmin, async (req, res) => {
   if (!message) {
     return res.status(400).json({ error: 'Message is required' });
   }
+  // Without a league in the address we can't tell which league this text is for.
+  if (!req.league?.id) {
+    return res.status(400).json({ error: "Open the league's own page to text a player" });
+  }
   
   try {
+    const texting = await getLeagueTexting(req.league.id);
+    if (!texting.on) return res.status(409).json({ error: texting.reason });
+
     // Get player info
     const [players] = await pool.query(
       `SELECT p.name, p.phone, p.sms_allowed FROM players p
        JOIN league_players lp ON lp.player_id = p.id AND lp.league_id = ?
        WHERE p.id = ?`,
-      [getLeagueId(req), id]
+      [req.league.id, id]
     );
     
     if (players.length === 0) {
@@ -546,11 +580,12 @@ router.post('/:id/send-sms', requireAdmin, async (req, res) => {
     }
     
     // Send SMS
-    await sendSMS(player.phone, message);
-    console.log(`SMS sent to ${player.name} (${player.phone}): ${message}`);
+    await sendLeagueText(req.league.id, player.phone, message);
+    console.log(`SMS sent to player ${id}`);
     
     res.json({ message: 'SMS sent successfully' });
   } catch (err) {
+    if (err instanceof TextingOffError) return res.status(err.status).json({ error: err.message });
     console.error('Error sending SMS:', err);
     res.status(500).json({ error: 'Failed to send SMS' });
   }
@@ -564,14 +599,17 @@ router.post('/sms-webhook', requireTwilioSignature, async (req, res) => {
     // Log the webhook for debugging
     console.log('Twilio SMS webhook received:', { MessageStatus });
     
-    // Check if user opted out (STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT)
-    const optOutKeywords = ['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT'];
-    if (typeof Body === 'string' && optOutKeywords.includes(Body.toUpperCase().trim())) {
-      // Find player by phone number and disable SMS
-      const [players] = await pool.query('SELECT id, name FROM players WHERE phone = ?', [From]);
-      if (players.length > 0) {
-        await pool.execute('UPDATE players SET sms_allowed = 0 WHERE phone = ?', [From]);
-        console.log(`Player ${players[0].name} (${From}) opted out of SMS`);
+    // Check if the player opted out
+    const optOutKeywords = ['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT', 'OPTOUT', 'REVOKE'];
+    const from = normalizePhone(From);
+    if (from && typeof Body === 'string' && optOutKeywords.includes(Body.toUpperCase().trim())) {
+      // Twilio sends +18135550100, but players' numbers are saved in many forms.
+      // Leagues share one number, so STOP applies to every account with it.
+      const [players] = await pool.query('SELECT id, phone FROM players WHERE sms_allowed = 1 AND phone IS NOT NULL');
+      const ids = players.filter((p) => normalizePhone(p.phone) === from).map((p) => p.id);
+      if (ids.length > 0) {
+        await pool.execute(`UPDATE players SET sms_allowed = 0 WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+        console.log(`Opted out of SMS by text: player ${ids.join(', ')}`);
       }
     }
     

@@ -1,7 +1,7 @@
 import { useState, useEffect, useContext } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AuthContext } from '../context/AuthContext'
-import apiClient from '../api'
+import apiClient, { leaguesAPI } from '../api'
 import { isSuperAdmin } from '../utils/roles'
 import { Building2, Plus, Edit2, Trash2, Users, Trophy, X, Shield } from 'lucide-react'
 
@@ -46,6 +46,11 @@ export const BillingEntities = () => {
   })
   const [editingLeague, setEditingLeague] = useState(null)
   const [managingEntityId, setManagingEntityId] = useState(null)
+  const [siteTextingOn, setSiteTextingOn] = useState(false)
+  const [savingTexting, setSavingTexting] = useState(null)
+  const [leagueError, setLeagueError] = useState('')
+  // The server enforces this too: the older "admin" role can only see it.
+  const canChangeTexting = user?.role === 'super_admin'
 
   // Redirect non-admin users
   useEffect(() => {
@@ -155,9 +160,11 @@ export const BillingEntities = () => {
   // League management functions
   const handleManageLeagues = async (entityId) => {
     setManagingEntityId(entityId)
+    setLeagueError('')
     try {
       const response = await apiClient.get(`/billing-entities/${entityId}`)
       setLeagues(response.data.leagues || [])
+      setSiteTextingOn(Boolean(response.data.sms_site_enabled))
       setShowLeagueModal(true)
     } catch (err) {
       console.error('Error fetching leagues:', err)
@@ -240,6 +247,21 @@ export const BillingEntities = () => {
       setError(err.response?.data?.error || 'Failed to save league')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleToggleTexting = async (league) => {
+    const enable = !league.sms_enabled
+    if (enable && !confirm(`Turn on text messages for ${league.name}? Its admins will be able to text their players, and you pay for each text.`)) return
+    setSavingTexting(league.id)
+    setLeagueError('')
+    try {
+      const response = await leaguesAPI.setTexting(league.id, enable)
+      setLeagues(prev => prev.map(l => (l.id === league.id ? { ...l, sms_enabled: response.data.sms_enabled } : l)))
+    } catch (err) {
+      setLeagueError(err.response?.data?.error || 'Failed to change text messages for the league')
+    } finally {
+      setSavingTexting(null)
     }
   }
 
@@ -773,6 +795,12 @@ export const BillingEntities = () => {
               {/* Leagues List */}
               <div>
                 <h3 className="text-lg font-semibold mb-4">Existing Leagues</h3>
+                {leagueError && <p className="mb-3 p-3 bg-red-100 text-red-700 rounded text-sm" role="alert">{leagueError}</p>}
+                {!siteTextingOn && leagues.length > 0 && (
+                  <p className="mb-3 p-3 bg-slate-100 text-slate-700 rounded text-sm">
+                    Text messages are off for the whole site (SMS_ENABLED on the server), so no league can send any yet.
+                  </p>
+                )}
                 {leagues.length === 0 ? (
                   <p className="text-gray-500 text-center py-4">No leagues yet. Add one above.</p>
                 ) : (
@@ -790,6 +818,18 @@ export const BillingEntities = () => {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
+                          <label className="flex items-center gap-2 text-sm text-gray-700 mr-2">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(league.sms_enabled)}
+                              onChange={() => handleToggleTexting(league)}
+                              disabled={!canChangeTexting || savingTexting === league.id}
+                              title={canChangeTexting ? undefined : 'Only a super admin can change this'}
+                              aria-label={`Text messages for ${league.name}`}
+                              className="w-4 h-4"
+                            />
+                            Texts
+                          </label>
                           <span
                             className={`px-2 py-1 text-xs font-semibold rounded-full ${
                               league.active

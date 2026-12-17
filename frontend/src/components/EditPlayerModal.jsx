@@ -101,7 +101,6 @@ export const EditPlayerModal = ({ player, onClose, onSave }) => {
           active: formData.active,
           role: formData.role,
           password: formData.password || null,
-          sms_allowed: formData.sms_allowed,
           email_allowed: formData.email_allowed
         }
         
@@ -123,7 +122,8 @@ export const EditPlayerModal = ({ player, onClose, onSave }) => {
             quota_9: formData.quota_9 ? Number(formData.quota_9) : null,
             active: formData.active,
             role: formData.role,
-            sms_allowed: formData.sms_allowed,
+            // Admins can only turn texts off; the player agrees to them.
+            ...(formData.sms_allowed ? {} : { sms_allowed: 0 }),
             email_allowed: formData.email_allowed,
             default_tee_name: formData.default_tee_name || null
           }
@@ -384,15 +384,21 @@ export const EditPlayerModal = ({ player, onClose, onSave }) => {
 
                 {/* SMS Allowed Checkbox */}
                 <div className="flex items-center">
-                  <label className="flex items-center cursor-pointer">
+                  <label className="flex items-start">
                     <input
                       type="checkbox"
                       name="sms_allowed"
                       checked={formData.sms_allowed === 1}
                       onChange={handleChange}
-                      className="mr-2 w-4 h-4"
+                      disabled={isCreateMode || !player?.sms_allowed}
+                      className="mr-2 mt-1 w-4 h-4"
                     />
-                    <span className="text-gray-700 font-semibold">SMS Allowed</span>
+                    <span>
+                      <span className="text-gray-700 font-semibold">SMS Allowed</span>
+                      <span className="block text-xs text-gray-500">
+                        You can turn this off. Only the player can turn it on, from their Text Messages page. Changing the phone number turns it off.
+                      </span>
+                    </span>
                   </label>
                 </div>
 
