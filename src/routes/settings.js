@@ -3,6 +3,7 @@ const pool = require('../db');
 const { requireAdmin } = require('../middleware/admin');
 const { hideFields, SETTINGS_CONTACTS } = require('../utils/privacy');
 const { getLeagueId } = require('../utils/league');
+const { siteTextingOn } = require('../twilio');
 const router = express.Router();
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -47,7 +48,8 @@ router.get('/', async (req, res) => {
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Settings not found' });
     }
-    res.json(await hideFields(req, rows[0], SETTINGS_CONTACTS));
+    const texting_on = Number(rows[0].sms_enabled) === 1 && siteTextingOn();
+    res.json(await hideFields(req, { ...rows[0], texting_on }, SETTINGS_CONTACTS));
   } catch (err) {
     console.error('DB error', err);
     res.status(500).json({ error: 'Database error' });

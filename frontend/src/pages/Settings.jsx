@@ -64,6 +64,7 @@ export const Settings = () => {
   const [leagues, setLeagues] = useState([])
   const [selectedLeagueId, setSelectedLeagueId] = useState(null)
   const [settings, setSettings] = useState({ ...DEFAULT_SETTINGS })
+  const [texting, setTexting] = useState(null) // shown only; saving settings never changes it
   const [sideGameDefaults, setSideGameDefaults] = useState([])
   const [loadingLeagues, setLoadingLeagues] = useState(true)
   const [loadingSettings, setLoadingSettings] = useState(false)
@@ -110,6 +111,7 @@ export const Settings = () => {
           sideGamesAPI.getLeagueDefaults(selectedLeagueId)
         ])
         setSettings(settingsFromResponse(response.data))
+        setTexting(response.data)
         setSideGameDefaults(sideGamesResponse.data || [])
       } catch (err) {
         console.error('Error fetching settings:', err)
@@ -446,6 +448,23 @@ export const Settings = () => {
             value={settings.points_tables}
             onChange={points_tables => setSettings(prev => ({ ...prev, points_tables }))}
           />
+
+          {/* Text messages: read-only here, changed on Billing Entities */}
+          {texting && (
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mt-6">
+              <h3 className="text-lg font-semibold text-gray-800 mb-2">Text Messages</h3>
+              <span className={`px-2 py-1 text-xs font-semibold rounded-full ${texting.texting_on ? 'bg-green-100 text-green-800' : 'bg-slate-200 text-slate-700'}`}>
+                {texting.texting_on ? 'On' : 'Off'}
+              </span>
+              <p className="text-sm text-gray-500 mt-2">
+                {texting.sms_enabled && !texting.sms_site_enabled
+                  ? 'Turned on for this league, but text messages are off for the whole site right now.'
+                  : user?.role === 'super_admin'
+                    ? 'Change this on the Billing Entities page, under the league.'
+                    : 'Only the site admin can change this.'}
+              </p>
+            </div>
+          )}
 
           {/* Live Scoring Toggle */}
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mt-6">

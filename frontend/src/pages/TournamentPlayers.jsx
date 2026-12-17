@@ -453,11 +453,13 @@ export function TournamentPlayers() {
 
       {inviteResult && (
         <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-4">
-          <p className="font-semibold">✓ Invitations Sent Successfully!</p>
+          <p className="font-semibold">✓ Invitations Sent</p>
           <div className="grid grid-cols-2 gap-4 mt-2 text-sm">
             <div>
               <p className="font-medium">📱 SMS:</p>
-              <p>✓ Sent: {inviteResult.sms?.sent || 0}</p>
+              {inviteResult.sms?.skipped
+                ? <p>Not sent. {inviteResult.sms.skipped}</p>
+                : <p>✓ Sent: {inviteResult.sms?.sent || 0}</p>}
               {inviteResult.sms?.failed?.length > 0 && (
                 <p className="text-red-600">✗ Failed: {inviteResult.sms.failed.length}</p>
               )}
@@ -868,9 +870,12 @@ export function TournamentPlayers() {
             </div>
 
             <div className="space-y-3">
+              {!settings?.texting_on && (
+                <p className="text-sm text-gray-600">Text messages are turned off for this league, so only email is available.</p>
+              )}
               <button
                 onClick={() => handleSendInvitations('sms')}
-                disabled={sendingSMS}
+                disabled={sendingSMS || !settings?.texting_on}
                 className="w-full bg-blue-600 text-white px-4 py-3 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 flex items-center justify-center gap-2"
               >
                 <span>📱</span>
@@ -888,7 +893,7 @@ export function TournamentPlayers() {
 
               <button
                 onClick={() => handleSendInvitations('both')}
-                disabled={sendingSMS}
+                disabled={sendingSMS || !settings?.texting_on}
                 className="w-full bg-purple-600 text-white px-4 py-3 rounded-lg hover:bg-purple-700 disabled:bg-gray-400 flex items-center justify-center gap-2"
               >
                 <span>📱📧</span>

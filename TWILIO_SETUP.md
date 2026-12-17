@@ -2,6 +2,18 @@
 
 This document explains how to set up and use the Twilio SMS integration for sending tournament invitations.
 
+## Turning texting on
+
+Texts are sent only when both are on:
+- `SMS_ENABLED=true` on the server (the whole site)
+- the league's own switch, `league_settings.sms_enabled`, off by default
+
+Only a user with the `super_admin` role can change a league's switch: Billing Entities → Manage Leagues → Texts (`PUT /api/leagues/:id/texting`). League admins see it on Settings but can't change it.
+
+Every text goes through `sendLeagueText` in `src/twilio.js`, which checks both switches and starts the message with the league's name. Use it for any new text.
+
+Players agree to texts when they register or on their Text Messages page. Admins can turn a player's texts off, not on.
+
 ## Setup
 
 ### 1. Install Twilio Package
@@ -50,7 +62,7 @@ The system can send SMS invitations to all active players who have:
 ### SMS Message Format
 
 ```
-Hi [Player Name], are you playing in the next tournament? Tap to join: [unique_link]
+[League Name]: Hi [Player Name], are you playing in the next tournament? Tap to join: [unique_link]
 ```
 
 ## API Endpoints
@@ -113,9 +125,7 @@ If using a Twilio trial account:
 
 ## Player SMS Settings
 
-Players can opt in/out of SMS notifications via their profile:
-- **Phone**: Must be in international format (+1234567890)
-- **SMS Allowed**: Checkbox to enable/disable SMS notifications
+Players opt in or out on their Text Messages page. US numbers work in any common format; other countries need a leading `+`. Changing a player's number turns their texts off until they agree again.
 
 ## Error Handling
 
@@ -155,17 +165,15 @@ All errors are logged and returned in the API response for troubleshooting.
 
 ### Players Not Receiving SMS
 
-1. **Check phone number format**: Must be E.164 format (+12025551234)
+1. **Check the phone number**: US numbers need 10 digits; others need a leading `+` and country code
 2. **Verify carrier support**: Some carriers block automated SMS
 3. **Check spam filters**: Messages may be filtered
 4. **Review Twilio status**: Check for service interruptions
 
 ### Invalid Phone Numbers
 
-- Phone numbers must include country code
-- Use international format: +[country code][number]
-- Remove spaces, dashes, and parentheses
-- Example: +12025551234 (not 202-555-1234)
+- US numbers: 10 digits in any common format, such as 202-555-1234
+- Other countries: start with + and the country code
 
 ## STOP webhook
 

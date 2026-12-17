@@ -1,6 +1,6 @@
 import { useState, useEffect, useContext } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { tournamentsAPI, cartTagsAPI, leaguesAPI } from '../api'
+import { tournamentsAPI, cartTagsAPI, leaguesAPI, settingsAPI } from '../api'
 import { AuthContext } from '../context/AuthContext'
 import { ToastContext } from '../context/ToastContext'
 import { ConfirmModal } from '../components/ConfirmModal'
@@ -21,6 +21,7 @@ export const Tournaments = () => {
   const [inviteModalTournamentId, setInviteModalTournamentId] = useState(null)
   const [inviteResult, setInviteResult] = useState(null)
   const [sendingInvitations, setSendingInvitations] = useState(null)
+  const [textingOn, setTextingOn] = useState(false)
   const [resultsEmailModal, setResultsEmailModal] = useState(null) // { subject, html, generated_at, sent_at, tournamentId }
   const [sendingResultsEmail, setSendingResultsEmail] = useState(false)
   const [resultsEmailSendResult, setResultsEmailSendResult] = useState(null)
@@ -35,6 +36,7 @@ export const Tournaments = () => {
 
   useEffect(() => {
     fetchTournaments()
+    settingsAPI.get().then((res) => setTextingOn(Boolean(res.data?.texting_on))).catch(() => {})
   }, [])
 
   const loadSeasons = async () => {
@@ -290,11 +292,13 @@ export const Tournaments = () => {
 
         {inviteResult && (
           <div className="mb-4 p-4 bg-green-100 border border-green-400 text-green-700 rounded">
-            <p className="font-semibold">✓ Invitations Sent Successfully!</p>
+            <p className="font-semibold">✓ Invitations Sent</p>
             <div className="grid grid-cols-2 gap-4 mt-2 text-sm">
               <div>
                 <p className="font-medium flex items-center gap-1"><Smartphone className="w-3.5 h-3.5" /> SMS:</p>
-                <p>✓ Sent: {inviteResult.sms?.sent || 0}</p>
+                {inviteResult.sms?.skipped
+                  ? <p>Not sent. {inviteResult.sms.skipped}</p>
+                  : <p>✓ Sent: {inviteResult.sms?.sent || 0}</p>}
                 {inviteResult.sms?.failed?.length > 0 && (
                   <p className="text-red-600">✗ Failed: {inviteResult.sms.failed.length}</p>
                 )}
@@ -632,9 +636,12 @@ export const Tournaments = () => {
               </p>
 
               <div className="space-y-3">
+                {!textingOn && (
+                  <p className="text-sm text-gray-600">Text messages are turned off for this league, so only email is available.</p>
+                )}
                 <button
                   onClick={() => handleSendInvitations('sms')}
-                  disabled={sendingInvitations}
+                  disabled={sendingInvitations || !textingOn}
                   className="w-full bg-blue-600 text-white px-4 py-3 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 flex items-center justify-center gap-2"
                 >
                   <Smartphone className="w-4 h-4" />
@@ -652,7 +659,7 @@ export const Tournaments = () => {
 
                 <button
                   onClick={() => handleSendInvitations('both')}
-                  disabled={sendingInvitations}
+                  disabled={sendingInvitations || !textingOn}
                   className="w-full bg-purple-600 text-white px-4 py-3 rounded-lg hover:bg-purple-700 disabled:bg-gray-400 flex items-center justify-center gap-2"
                 >
                   <Smartphone className="w-4 h-4" /><Mail className="w-4 h-4" />

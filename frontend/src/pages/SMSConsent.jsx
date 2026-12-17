@@ -12,7 +12,9 @@ export function SMSConsent() {
             <h2 className="text-xl font-semibold text-gray-900 mb-3">Overview</h2>
             <p>
               NPGOLF provides SMS text message notifications to help members stay informed about 
-              upcoming golf tournaments, schedule changes, and tournament-related updates.
+              upcoming golf tournaments, schedule changes, and tournament-related updates. Golf leagues that use
+              NPGOLF share one sending number, and each message starts with the name of the league it is from.
+              Not every league sends text messages.
             </p>
           </section>
 
@@ -31,9 +33,16 @@ export function SMSConsent() {
                 </p>
               </div>
               <div>
+                <h3 className="font-semibold text-gray-800">From Your Account</h3>
+                <p>
+                  Signed-in players can check the same consent checkbox on their Text Messages page. Nobody else,
+                  including a league administrator, can check it for them.
+                </p>
+              </div>
+              <div>
                 <h3 className="font-semibold text-gray-800">Express Written Consent</h3>
                 <p>
-                  By checking the SMS opt-in checkbox during registration, users provide express written consent 
+                  By checking the SMS opt-in checkbox, users provide express written consent
                   to receive SMS messages from NPGOLF. No messages are sent unless the user actively checks this box.
                 </p>
               </div>
@@ -66,11 +75,11 @@ export function SMSConsent() {
             <ul className="list-disc pl-6 space-y-2 mt-3">
               <li>
                 <strong>Reply STOP:</strong> Reply with the word "STOP" to any message from NPGOLF 
-                and you will immediately be unsubscribed
+                and you will immediately be unsubscribed from texts from every league on NPGOLF
               </li>
               <li>
-                <strong>Account Settings:</strong> Log into your account at npgolf.net and disable SMS 
-                notifications in your player profile settings
+                <strong>Your Account:</strong> Log into your account at npgolf.net, open Text Messages and
+                uncheck the box
               </li>
               <li>
                 <strong>Contact Admin:</strong> Email{' '}
@@ -123,7 +132,7 @@ export function SMSConsent() {
           <div className="border-t pt-6 mt-8 text-sm text-gray-500 text-center">
             <p>NPGOLF SMS Messaging Program</p>
             {/* TODO: Review and update this date whenever SMS consent language changes. Annual review recommended. */}
-            <p>Last Updated: May 2026</p>
+            <p>Last Updated: December 2026</p>
             <p className="mt-2">
               For questions, email{' '}
               <a href="mailto:commish@npgolf.net" className="text-blue-600 hover:underline">

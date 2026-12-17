@@ -50,6 +50,7 @@ const Rules = lazyPage(() => import('./pages/Rules'), 'Rules')
 const RulesManager = lazyPage(() => import('./pages/RulesManager'), 'RulesManager')
 const Quota = lazyPage(() => import('./pages/Quota'), 'Quota')
 const SMSConsent = lazyPage(() => import('./pages/SMSConsent'), 'SMSConsent')
+const TextMessages = lazyPage(() => import('./pages/TextMessages'), 'TextMessages')
 const Inbox = lazyPage(() => import('./pages/Inbox'), 'Inbox')
 const BillingEntities = lazyPage(() => import('./pages/BillingEntities'), 'BillingEntities')
 const ScorecardUpload = lazyPage(() => import('./pages/ScorecardUpload'), 'ScorecardUpload')
@@ -135,6 +136,7 @@ try {
               <Route path="/billing-entities" element={<BillingEntities />} />
               <Route path="/courses/parse-scorecard" element={<ScorecardUpload />} />
               <Route path="/app/about" element={<About />} />
+              <Route path="/app/texts" element={<TextMessages />} />
             </Route>
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>

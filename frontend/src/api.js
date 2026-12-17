@@ -139,6 +139,8 @@ export const playersAPI = {
   refreshQuotas: () => apiClient.post('/players/refresh-quotas'),
   delete: (id) => apiClient.delete(`/players/${id}`),
   sendSMS: (id, message) => apiClient.post(`/players/${id}/send-sms`, { message }),
+  getMyTexting: () => apiClient.get('/players/me/texting'),
+  setMyTexting: (agree) => apiClient.put('/players/me/texting', { sms_allowed: agree }),
   getQuotaHistory: (id) => apiClient.get(`/players/${id}/quota-history`)
 }
 
@@ -232,6 +234,7 @@ export const leaguesAPI = {
   get: (id) => apiClient.get(`/leagues/${id}`),
   getSettings: (id) => apiClient.get(`/leagues/${id}/settings`),
   updateSettings: (id, data) => apiClient.put(`/leagues/${id}/settings`, data),
+  setTexting: (id, enabled) => apiClient.put(`/leagues/${id}/texting`, { enabled }),
   getPlayoffOverview: (id) => apiClient.get(`/leagues/${id}/playoff-overview`),
   getPlayers: (id) => apiClient.get(`/leagues/${id}/players`),
   getTournaments: (id) => apiClient.get(`/leagues/${id}/tournaments`),
