@@ -8,7 +8,9 @@ export const ConfirmModal = ({
   cancelLabel = 'Cancel',
   onConfirm,
   onCancel,
-  danger = false
+  danger = false,
+  confirmDisabled = false,
+  children
 }) => {
   const dialogRef = useRef(null)
 
@@ -22,7 +24,7 @@ export const ConfirmModal = ({
       }
       if (e.key === 'Tab') {
         const focusable = dialogRef.current?.querySelectorAll(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+          'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'
         )
         if (!focusable || focusable.length === 0) return
         const first = focusable[0]
@@ -64,7 +66,8 @@ export const ConfirmModal = ({
         <h2 id="confirm-modal-title" className="text-lg font-semibold text-gray-900 mb-2">
           {title}
         </h2>
-        <p className="text-sm text-gray-600 mb-6">{message}</p>
+        <p className={`text-sm text-gray-600 ${children ? 'mb-4' : 'mb-6'}`}>{message}</p>
+        {children && <div className="mb-6">{children}</div>}
         <div className="flex justify-end gap-3">
           <button
             data-cancel
@@ -75,7 +78,8 @@ export const ConfirmModal = ({
           </button>
           <button
             onClick={onConfirm}
-            className={`px-4 py-2 text-sm font-medium text-white rounded-lg transition ${
+            disabled={confirmDisabled}
+            className={`px-4 py-2 text-sm font-medium text-white rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed ${
               danger
                 ? 'bg-red-600 hover:bg-red-700'
                 : 'bg-fairway-600 hover:bg-fairway-700'

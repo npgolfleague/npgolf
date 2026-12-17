@@ -3,6 +3,7 @@ const pool = require('../db');
 const { quotaForHoles, quotaSql } = require('../utils/leagueQuota');
 const { requireAdmin, requireAuth, assertLeagueAdmin, AuthError } = require('../middleware/admin');
 const { requireOpenSeason } = require('../middleware/season');
+const { outsidePlayerProblem } = require('../utils/leaguePlayers');
 const router = express.Router();
 
 // GET /api/tournaments/:tournamentId/foursomes/:foursome - return players in a foursome
@@ -41,6 +42,8 @@ router.post('/:tournamentId/foursomes/:foursome/players', requireAdmin, requireO
     // Ensure player exists
     const [found] = await pool.query('SELECT id FROM players WHERE id = ?', [playerId]);
     if (found.length === 0) return res.status(404).json({ error: 'Player not found' });
+    const problem = await outsidePlayerProblem(req.user, tournamentId, tournament.league_id, [playerId]);
+    if (problem) return res.status(403).json({ error: problem });
 
     // Playing in this tournament makes the player a member of its league;
     // quota comes from that league's membership row.
@@ -152,6 +155,10 @@ router.put('/:tournamentId/foursomes/:foursome/roster', requireAuth, requireOpen
     } catch (authErr) {
       if (!(authErr instanceof AuthError)) throw authErr;
       admin = false;
+    }
+    if (admin) {
+      const problem = await outsidePlayerProblem(req.user, tournamentId, tournament.league_id, playerIds);
+      if (problem) return res.status(403).json({ error: problem });
     }
     if (!admin && playerIds.length > 0) {
       const marks = playerIds.map(() => '?').join(',');

@@ -6,7 +6,7 @@ import { AuthContext } from '../context/AuthContext'
 import { ToastContext } from '../context/ToastContext'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { formatDateOnly } from '../utils/date'
-import { isAdminCapable } from '../utils/roles'
+import { isAdminCapable, isSuperAdmin } from '../utils/roles'
 import {
   ClipboardList, Users, Flag, Plus, Lock, LayoutDashboard,
   Trophy, BookOpen, Info, CalendarDays, Activity, Disc3
@@ -77,7 +77,7 @@ export const Dashboard = () => {
     { path: '/scores', label: 'Score Entry', icon: ClipboardList, color: 'blue' },
     { path: '/users', label: 'Players', icon: Users, color: 'green' },
     { path: '/courses', label: 'Courses', icon: Flag, color: 'yellow' },
-    ...(isAdmin ? [{ path: '/courses/add', label: 'Add Course', icon: Plus, color: 'purple' }] : [])
+    ...(isSuperAdmin(user) ? [{ path: '/courses/add', label: 'Add Course', icon: Plus, color: 'purple' }] : [])
   ]
 
   const publicMenuItems = [

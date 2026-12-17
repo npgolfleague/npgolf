@@ -6,7 +6,7 @@ const { sendLeagueText, getLeagueTexting, normalizePhone, TextingOffError } = re
 const { getLeagueId } = require('../utils/league');
 const { rebuildLeaguePayouts } = require('../payouts');
 const { getCurrentSeason } = require('../seasons');
-const { requireAdmin, requireAuth, isSuperAdminRole, isAdminCapableRole } = require('../middleware/admin');
+const { requireAdmin, requireAuth, requireSuperAdmin, isSuperAdminRole, isAdminCapableRole } = require('../middleware/admin');
 const { hideContacts } = require('../utils/privacy');
 const { escapeHtml, htmlPageHeaders } = require('../utils/html');
 const { requireSignedLink } = require('../utils/signedLinks');
@@ -229,7 +229,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
   try {
     const leagueId = getLeagueId(req);
     const [targetRows] = await pool.query(
-      `SELECT p.id, p.role, p.email, p.phone, p.sms_allowed
+      `SELECT p.id, p.role, p.email, p.phone, p.active, p.sms_allowed
        FROM players p
        INNER JOIN league_players lp ON lp.player_id = p.id
        WHERE p.id = ? AND lp.league_id = ?
@@ -259,6 +259,21 @@ router.put('/:id', requireAdmin, async (req, res) => {
       const requestedRole = String(role);
       if (!canActorAssignRole(req.user.role, requestedRole)) {
         return res.status(403).json({ error: 'You are not allowed to assign that role' });
+      }
+    }
+
+    // Email, role and active belong to the account, so they count in every
+    // league the player is in. One league's admin can't change them for the others.
+    const accountChange = (email !== undefined && email !== target.email)
+      || (role !== undefined && String(role) !== target.role)
+      || (active !== undefined && Number(active) !== Number(target.active));
+    if (accountChange && !isSuperAdminRole(req.user.role) && Number(target.id) !== Number(req.user.id)) {
+      const [otherLeagues] = await pool.query(
+        'SELECT 1 FROM league_players WHERE player_id = ? AND league_id <> ? LIMIT 1',
+        [id, leagueId]
+      );
+      if (otherLeagues.length > 0) {
+        return res.status(403).json({ error: 'This player is also in another league. Ask the site admin to change their email, role or active status.' });
       }
     }
 
@@ -476,7 +491,40 @@ router.get('/:id/email-opt-in', htmlPageHeaders, requireSignedLink((req) => ['em
   }
 });
 
-// DELETE /api/users/:id - Delete player and all related data (admin only, permanent delete with cascade)
+// GET /api/users/:id/leagues - the leagues a player belongs to (site admins)
+router.get('/:id/leagues', requireSuperAdmin, async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT l.id, l.name FROM league_players lp
+       JOIN leagues l ON l.id = lp.league_id
+       WHERE lp.player_id = ? ORDER BY l.name`,
+      [req.params.id]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('Error fetching player leagues:', err);
+    res.status(500).json({ error: "Failed to load the player's leagues" });
+  }
+});
+
+// Takes a player out of one league and the rounds there they haven't played yet.
+// Their account and the rounds they have played stay.
+async function removeFromLeague(connection, playerId, leagueId) {
+  await connection.execute(
+    `DELETE tp FROM tournament_players tp
+     JOIN tournament t ON t.id = tp.tournament_id
+     WHERE tp.player_id = ? AND t.league_id = ?
+       AND NOT EXISTS (SELECT 1 FROM scores s WHERE s.tournament_id = t.id AND s.player_id = tp.player_id)
+       AND NOT EXISTS (SELECT 1 FROM tournament_paradise_points pp WHERE pp.tournament_id = t.id)`,
+    [playerId, leagueId]
+  );
+  await connection.execute('DELETE FROM league_players WHERE player_id = ? AND league_id = ?', [playerId, leagueId]);
+}
+
+// DELETE /api/users/:id
+// A league admin can only take the player out of this league. A site admin says
+// which: { league_ids: [1, 3] } takes them out of those leagues, and
+// { permanent: true } deletes the player and all related data in every league.
 router.delete('/:id', requireAdmin, async (req, res) => {
   const { id } = req.params;
   const connection = await pool.getConnection();
@@ -503,7 +551,32 @@ router.delete('/:id', requireAdmin, async (req, res) => {
       return res.status(403).json({ error: 'League admins cannot delete admin players' });
     }
 
+    let leagueIds = [leagueId];
+    const permanent = isSuperAdminRole(req.user.role) && req.body?.permanent === true;
+    if (isSuperAdminRole(req.user.role) && !permanent) {
+      const asked = Array.isArray(req.body?.league_ids) ? req.body.league_ids : [];
+      leagueIds = [...new Set(asked.map(Number))];
+      if (leagueIds.length === 0) {
+        connection.release();
+        return res.status(400).json({ error: 'Choose which leagues to remove the player from. If you see no choices, refresh the page.' });
+      }
+      const [memberships] = await connection.query('SELECT league_id FROM league_players WHERE player_id = ?', [id]);
+      const current = new Set(memberships.map((row) => Number(row.league_id)));
+      if (!leagueIds.every((league) => current.has(league))) {
+        connection.release();
+        return res.status(400).json({ error: 'The player is not in one of those leagues. Refresh the page and try again.' });
+      }
+    }
+
     await connection.beginTransaction();
+
+    if (!permanent) {
+      for (const league of leagueIds) await removeFromLeague(connection, id, league);
+      await connection.commit();
+      connection.release();
+      console.log(`Player ${id} removed from league ${leagueIds.join(', ')}`);
+      return res.json({ message: leagueIds.length === 1 ? 'Player removed from the league' : `Player removed from ${leagueIds.length} leagues` });
+    }
     
     // Delete from all related tables in the correct order
     // Delete scores first (references player_id, tournament_id, hole_id)

@@ -2,7 +2,7 @@ import { useState, useEffect, useContext } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { coursesAPI } from '../api'
 import { AuthContext } from '../context/AuthContext'
-import { isAdminCapable } from '../utils/roles'
+import { isAdminCapable, isSuperAdmin } from '../utils/roles'
 
 export const Courses = () => {
   const [courses, setCourses] = useState([])
@@ -11,6 +11,8 @@ export const Courses = () => {
   const navigate = useNavigate()
   const { user } = useContext(AuthContext)
   const isAdmin = isAdminCapable(user)
+  // Every league uses the same courses, so only site admins change them.
+  const canEdit = isSuperAdmin(user)
 
   useEffect(() => {
     fetchCourses()
@@ -48,7 +50,7 @@ export const Courses = () => {
           <p className="text-slate-500 text-sm mt-1">Registered golf courses</p>
         </div>
         <div className="flex justify-between items-center mb-6">
-          {isAdmin && (
+          {canEdit && (
             <button
               onClick={() => navigate('/courses/add')}
               className="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded transition"
@@ -94,14 +96,16 @@ export const Courses = () => {
                             onClick={() => navigate(`/courses/${course.id}`)}
                             className="text-blue-500 hover:underline mr-4"
                           >
-                            View/Edit Holes
+                            {canEdit ? 'View/Edit Holes' : 'View Holes'}
                           </button>
-                          <button
-                            onClick={() => handleDelete(course.id)}
-                            className="text-red-500 hover:underline"
-                          >
-                            Delete
-                          </button>
+                          {canEdit && (
+                            <button
+                              onClick={() => handleDelete(course.id)}
+                              className="text-red-500 hover:underline"
+                            >
+                              Delete
+                            </button>
+                          )}
                         </td>
                       )}
                     </tr>

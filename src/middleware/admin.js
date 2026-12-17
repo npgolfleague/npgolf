@@ -149,14 +149,6 @@ const requireAuth = makeMiddleware('Auth');
 // Super admin, or a league admin who belongs to the league in the URL.
 const requireAdmin = makeMiddleware('Admin auth', assertLeagueAdmin);
 
-// Any admin-capable role, without a league check. For global resources
-// (such as courses) that are not tied to one league.
-const requireAnyAdmin = makeMiddleware('Admin auth', async (req, user) => {
-  if (!isAdminCapableRole(user.role)) {
-    throw new AuthError(403, 'Admin access required');
-  }
-}, { league: false });
-
 const requireSuperAdmin = makeMiddleware('Super admin auth', async (req, user) => {
   if (!isSuperAdminRole(user.role)) {
     throw new AuthError(403, 'Super admin access required');
@@ -166,7 +158,6 @@ const requireSuperAdmin = makeMiddleware('Super admin auth', async (req, user) =
 module.exports = {
   requireAuth,
   requireAdmin,
-  requireAnyAdmin,
   requireSuperAdmin,
   authenticate,
   assertLeagueAdmin,

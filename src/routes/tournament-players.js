@@ -5,6 +5,7 @@ const { getLeagueId } = require('../utils/league');
 const { requireAdmin, requireAuth } = require('../middleware/admin');
 const { hideContacts } = require('../utils/privacy');
 const { requireOpenSeason } = require('../middleware/season');
+const { outsidePlayerProblem } = require('../utils/leaguePlayers');
 const router = express.Router();
 
 // GET /api/tournaments/:tournamentId/players - Get all players in a tournament
@@ -226,6 +227,9 @@ router.post('/:tournamentId/foursome-group', requireAdmin, requireOpenSeason, as
       return res.status(404).json({ error: 'Tournament not found' })
     }
     const tournament = tournaments[0]
+
+    const problem = await outsidePlayerProblem(req.user, tournamentId, tournament.league_id, playerIds)
+    if (problem) return res.status(403).json({ error: problem })
 
     // Determine which player rows already exist in tournament_players
     const placeholders = playerIds.map(() => '?').join(',')

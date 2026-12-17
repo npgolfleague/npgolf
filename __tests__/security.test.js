@@ -77,7 +77,8 @@ test.each([optInLink('sms', 9), optInLink('email', 9), rsvpLink(3, 9),
 });
 
 describe('league admins cannot take over admin accounts', () => {
-  const target = (role) => pool.query.mockImplementation(async () => [[{ id: 5, role, email: 'old@example.test' }]]);
+  const target = (role) => pool.query.mockImplementation(async (sql) => (
+    sql.startsWith('SELECT 1 FROM league_players') ? [[]] : [[{ id: 5, role, email: 'old@example.test' }]]));
 
   test.each(['admin', 'super_admin'])('cannot edit a %s', async (role) => {
     target(role);

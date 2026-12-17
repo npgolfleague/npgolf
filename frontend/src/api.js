@@ -137,7 +137,9 @@ export const playersAPI = {
   getQuotaRow: (id) => apiClient.get(`/players/${id}/quota`),
   updateQuotaRow: (id, data) => apiClient.put(`/players/${id}/quota`, data),
   refreshQuotas: () => apiClient.post('/players/refresh-quotas'),
-  delete: (id) => apiClient.delete(`/players/${id}`),
+  // Site admins pass { league_ids } or { permanent: true }; league admins pass nothing.
+  delete: (id, choice) => apiClient.delete(`/players/${id}`, { data: choice }),
+  getLeagues: (id) => apiClient.get(`/players/${id}/leagues`),
   sendSMS: (id, message) => apiClient.post(`/players/${id}/send-sms`, { message }),
   getMyTexting: () => apiClient.get('/players/me/texting'),
   setMyTexting: (agree) => apiClient.put('/players/me/texting', { sms_allowed: agree }),
